@@ -65,10 +65,13 @@ def discover(
     local_only: bool = typer.Option(
         False, "--local-only", help="Only load campaigns from campaigns.yaml (skip remote scraping)."
     ),
+    platform: Platform = typer.Option(
+        Platform.YOUTUBE, "--platform", "-p", help="Target platform (youtube | tiktok | instagram)."
+    ),
 ) -> None:
     """Discover and score active clipping campaigns."""
     pipe = _get_pipeline()
-    campaigns = pipe.discover_campaigns(include_remote=not local_only)
+    campaigns = pipe.discover_campaigns(include_remote=not local_only, target_platform=platform)
     if not campaigns:
         console.print("[yellow]No active campaigns matched your CPM/budget filters.[/yellow]")
         return

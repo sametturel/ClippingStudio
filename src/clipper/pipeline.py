@@ -69,7 +69,11 @@ class ClippingPipeline:
             frame_mode=self.settings.frame_mode,
         )
 
-    def discover_campaigns(self, include_remote: bool = True) -> list[Campaign]:
+    def discover_campaigns(
+        self,
+        include_remote: bool = True,
+        target_platform: Platform = Platform.YOUTUBE,
+    ) -> list[Campaign]:
         """Discover active campaigns from configured providers and persist to SQLite."""
         providers = [YamlCampaignProvider(self.settings.campaigns_yaml)]
         if include_remote:
@@ -79,7 +83,7 @@ class ClippingPipeline:
             providers=providers,
             min_cpm_usd=self.settings.min_cpm_usd,
             min_remaining_budget_usd=self.settings.min_remaining_budget_usd,
-            target_platform=Platform.YOUTUBE,
+            target_platform=target_platform,
         )
         discovered = service.discover()
         saved: list[Campaign] = []
@@ -152,8 +156,13 @@ class ClippingPipeline:
             )
         )
 
-        # 3. AI viral moment selection + campaign brief compliance check
-        candidates = self.selector.select(campaign, transcript, max_clips=max_clips)
+        # 3. 4-signal virality detection + AI narrative selection + brief compliance
+        candidates = self.selector.select(
+            campaign,
+            transcript,
+            max_clips=max_clips,
+            audio_path=Path(source.local_audio_path) if source.local_audio_path else None,
+        )
         if not candidates:
             logger.warning("No clip candidates selected for source %s", source_url)
             return []
@@ -186,6 +195,7 @@ class ClippingPipeline:
                     start_sec=cand.start_sec,
                     end_sec=cand.end_sec,
                     words=transcript.words,
+                    hook_banner=cand.title,
                 )
                 should_auto_approve = (
                     self.settings.auto_approve

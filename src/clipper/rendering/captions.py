@@ -198,3 +198,69 @@ def build_caption_timeline(
                 )
             )
     return CaptionTimeline(bands=bands, y_offset=y_offset)
+
+
+def render_hook_banner(
+    text: str,
+    target_width: int = 1080,
+    target_height: int = 1920,
+) -> tuple[np.ndarray, np.ndarray, int]:
+    """Render a high-contrast 1-2 line viral hook headline for the upper blurred zone."""
+    cleaned = text.strip().upper()
+    if not cleaned:
+        empty = np.zeros((1, target_width, 3), dtype=np.uint8)
+        alpha = np.zeros((1, target_width, 1), dtype=np.float32)
+        return empty, alpha, 0
+
+    band_h = int(target_height * 0.14)
+    y_offset = int(target_height * 0.16)
+    img = Image.new("RGBA", (target_width, band_h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+
+    # Wrap into at most 2 balanced lines
+    words = cleaned.split()
+    lines = [cleaned]
+    if len(words) > 4:
+        mid = (len(words) + 1) // 2
+        lines = [" ".join(words[:mid]), " ".join(words[mid:])]
+
+    max_w = target_width - 140
+    font_size = max(46, int(target_width * 0.056))
+    font = _load_bold_font(font_size)
+    while font_size > 30:
+        line_widths = [draw.textbbox((0, 0), ln, font=font, stroke_width=4)[2] for ln in lines]
+        if max(line_widths) <= max_w:
+            break
+        font_size -= 4
+        font = _load_bold_font(font_size)
+
+    bboxes = [draw.textbbox((0, 0), ln, font=font, stroke_width=4) for ln in lines]
+    widths = [b[2] - b[0] for b in bboxes]
+    heights = [b[3] - b[1] for b in bboxes]
+    line_gap = 14
+    total_h = sum(heights) + line_gap * (len(lines) - 1)
+    box_w = max(widths) + 56
+    box_h = total_h + 36
+    bx1 = max(36, (target_width - box_w) // 2)
+    by1 = max(8, (band_h - box_h) // 2)
+
+    # Dark translucent card with bold yellow border so it pops over blurred footage
+    draw.rounded_rectangle(
+        (bx1, by1, bx1 + box_w, by1 + box_h),
+        radius=24,
+        fill=(14, 18, 28, 215),
+        outline=(255, 212, 0, 245),
+        width=5,
+    )
+
+    cur_y = by1 + 16
+    for idx, ln in enumerate(lines):
+        lx = (target_width - widths[idx]) // 2
+        fill_color = (255, 212, 0, 255) if idx == 0 else (255, 255, 255, 255)
+        draw.text((lx, cur_y), ln, font=font, fill=fill_color)
+        cur_y += heights[idx] + line_gap
+
+    rgba = np.array(img, dtype=np.uint8)
+    bgr = rgba[:, :, [2, 1, 0]]
+    alpha = (rgba[:, :, 3:4].astype(np.float32)) / 255.0
+    return bgr, alpha, y_offset

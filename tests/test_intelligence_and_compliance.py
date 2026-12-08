@@ -93,7 +93,7 @@ def test_ollama_selector_parses_structured_json(monkeypatch) -> None:
                 "description": "How this founder scaled profitably from day one.",
                 "hashtags": ["#Shorts", "#FounderStories"],
                 "hook_reason": "Strong contrarian opening claim about skipping VC.",
-                "virality_score": 89,
+                "narrative_score": 22,
             }
         ]
     }
@@ -141,7 +141,7 @@ def test_ollama_selector_parses_structured_json(monkeypatch) -> None:
     )
     candidates = selector.select(campaign, _sample_transcript(), max_clips=1)
     assert len(candidates) == 1
-    assert candidates[0].virality_score == 89
+    assert 1 <= candidates[0].virality_score <= 100
     assert candidates[0].compliance_passed is True
     assert "#FounderLab" in candidates[0].hashtags
 

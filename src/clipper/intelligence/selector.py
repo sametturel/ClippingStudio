@@ -5,11 +5,13 @@ from __future__ import annotations
 import json
 import logging
 import re
+from pathlib import Path
 
 import httpx
 
 from clipper.config import Settings
 from clipper.intelligence.compliance import validate_compliance
+from clipper.intelligence.virality import PeakWindow, extract_peak_windows
 from clipper.models import Campaign, ClipCandidate, Transcript
 
 logger = logging.getLogger(__name__)
@@ -67,6 +69,47 @@ TRANSCRIPT:
 """
 
 
+def _build_peak_windows_prompt(
+    campaign: Campaign,
+    peaks: list[PeakWindow],
+    max_clips: int,
+) -> str:
+    blocks: list[str] = []
+    for idx, p in enumerate(peaks, start=1):
+        blocks.append(
+            f"CANDIDATE #{idx} [{p.start_sec:.1f}s - {p.end_sec:.1f}s] "
+            f"(audio_energy={p.audio_score:.1f}/35, pacing_hook={p.pacing_score:.1f}/25, signal={p.signal_total:.1f}/75):\n"
+            f"{p.transcript_excerpt}"
+        )
+    joined = "\n\n".join(blocks)
+    return f"""You are a top viral short-form video editor (TikTok, YouTube Shorts, Reels).
+Our audio-energy & pacing detector already found the {len(peaks)} highest-energy peak windows across the entire video.
+Pick the BEST {max_clips} candidates that have the strongest 3-second hook, emotional payoff, and standalone story.
+
+CAMPAIGN BRIEF:
+- Brand: {campaign.brand}
+- Campaign: {campaign.title}
+- Brief: {campaign.brief or "Extract high-retention moments with strong hooks."}
+- Required hashtags: {", ".join(campaign.required_hashtags) or "#Shorts"}
+
+RULES:
+1. You MUST use the exact [start_sec, end_sec] timestamps from the candidates below (do NOT invent 0-10s timestamps).
+2. Write a punchy, curiosity-gap "title" (3-6 words, ideal for a top-of-screen viral hook banner, e.g. "HE ACTUALLY ROBBED THE BANK!").
+3. Give "narrative_score" (integer 0-25) rating story payoff & loopability.
+4. Return ONLY valid JSON with key "clips" containing a list of objects with exact fields:
+   - "start_sec": number
+   - "end_sec": number
+   - "title": string (3-6 punchy words for viral hook banner)
+   - "description": string (1-2 sentences)
+   - "hashtags": list of strings
+   - "hook_reason": string
+   - "narrative_score": integer 0-25
+
+PRE-SCREENED HIGH-ENERGY CANDIDATES:
+{joined}
+"""
+
+
 def _extract_json_payload(raw_text: str) -> dict:
     cleaned = raw_text.strip()
     fence = re.search(r"```(?:json)?\s*(\{.*\})\s*```", cleaned, re.DOTALL)
@@ -120,28 +163,63 @@ class MomentSelector:
         campaign: Campaign,
         transcript: Transcript,
         max_clips: int = 3,
+        audio_path: Path | None = None,
     ) -> list[ClipCandidate]:
         provider = self.settings.resolved_llm_provider()
         logger.info("Selecting up to %d clips via '%s' provider", max_clips, provider)
 
+        # Pre-screen entire video with 4-signal peak detector (breaks 7B primacy bias!)
+        peaks = extract_peak_windows(
+            transcript=transcript,
+            audio_path=audio_path,
+            min_duration_sec=campaign.min_duration_sec,
+            max_duration_sec=min(campaign.max_duration_sec, 48),
+            top_k=max(max_clips * 2, 6),
+        )
+        prompt = (
+            _build_peak_windows_prompt(campaign, peaks, max_clips)
+            if peaks
+            else _build_prompt(campaign, transcript, max_clips)
+        )
+
         raw_candidates: list[ClipCandidate] = []
         if provider == "ollama":
-            raw_candidates = self._select_ollama(campaign, transcript, max_clips)
+            raw_candidates = self._select_ollama(prompt, peaks)
         elif provider == "gemini":
-            raw_candidates = self._select_gemini(campaign, transcript, max_clips)
+            raw_candidates = self._select_gemini(prompt, peaks)
         elif provider == "openai":
-            raw_candidates = self._select_openai(campaign, transcript, max_clips)
+            raw_candidates = self._select_openai(prompt, peaks)
         else:
-            raw_candidates = self._select_heuristic(campaign, transcript, max_clips)
+            raw_candidates = self._select_heuristic(campaign, transcript, max_clips, peaks)
 
         snapped = [_snap_to_duration_bounds(c, campaign, transcript) for c in raw_candidates]
         validated = [validate_compliance(c, campaign, transcript) for c in snapped]
         validated.sort(key=lambda c: (c.compliance_passed, c.virality_score), reverse=True)
         return validated[:max_clips]
 
-    def _select_ollama(
-        self, campaign: Campaign, transcript: Transcript, max_clips: int
-    ) -> list[ClipCandidate]:
+    @staticmethod
+    def _hydrate_candidates(data: dict, peaks: list[PeakWindow]) -> list[ClipCandidate]:
+        candidates: list[ClipCandidate] = []
+        for idx, item in enumerate(data.get("clips", [])):
+            if not isinstance(item, dict):
+                continue
+            # Match closest pre-screened peak to compute auditable composite virality_score
+            if peaks:
+                s = float(item.get("start_sec", 0.0))
+                closest = min(peaks, key=lambda p: abs(p.start_sec - s))
+                # Guard against LLM hallucinating out-of-range timestamps
+                if abs(closest.start_sec - s) > 12.0 and idx < len(peaks):
+                    closest = peaks[idx]
+                    item["start_sec"] = closest.start_sec
+                    item["end_sec"] = closest.end_sec
+                narrative = int(item.get("narrative_score", item.get("virality_score", 18)))
+                if narrative > 25:
+                    narrative = round(narrative * 0.25)
+                item["virality_score"] = min(100, max(1, round(closest.signal_total + narrative)))
+            candidates.append(ClipCandidate.model_validate(item))
+        return candidates
+
+    def _select_ollama(self, prompt: str, peaks: list[PeakWindow]) -> list[ClipCandidate]:
         """Run 100% local viral highlight selection via Ollama's native /api/chat JSON mode."""
         url = f"{self.settings.ollama_base_url.rstrip('/')}/api/chat"
         payload = {
@@ -154,24 +232,20 @@ class MomentSelector:
                     "role": "system",
                     "content": "You are a precise viral video editor. Return ONLY valid JSON matching the requested schema.",
                 },
-                {"role": "user", "content": _build_prompt(campaign, transcript, max_clips)},
+                {"role": "user", "content": prompt},
             ],
         }
         with httpx.Client(timeout=180.0) as client:
             resp = client.post(url, json=payload)
             resp.raise_for_status()
             content = resp.json()["message"]["content"]
-        data = _extract_json_payload(content)
-        return [ClipCandidate.model_validate(item) for item in data.get("clips", [])]
+        return self._hydrate_candidates(_extract_json_payload(content), peaks)
 
-    def _select_gemini(
-        self, campaign: Campaign, transcript: Transcript, max_clips: int
-    ) -> list[ClipCandidate]:
+    def _select_gemini(self, prompt: str, peaks: list[PeakWindow]) -> list[ClipCandidate]:
         from google import genai
         from google.genai import types
 
         client = genai.Client(api_key=self.settings.gemini_api_key)
-        prompt = _build_prompt(campaign, transcript, max_clips)
         response = client.models.generate_content(
             model=self.settings.gemini_model,
             contents=prompt,
@@ -181,11 +255,9 @@ class MomentSelector:
             ),
         )
         data = _extract_json_payload(response.text or '{"clips": []}')
-        return [ClipCandidate.model_validate(item) for item in data.get("clips", [])]
+        return self._hydrate_candidates(data, peaks)
 
-    def _select_openai(
-        self, campaign: Campaign, transcript: Transcript, max_clips: int
-    ) -> list[ClipCandidate]:
+    def _select_openai(self, prompt: str, peaks: list[PeakWindow]) -> list[ClipCandidate]:
         url = f"{self.settings.openai_base_url.rstrip('/')}/chat/completions"
         headers = {
             "Authorization": f"Bearer {self.settings.openai_api_key}",
@@ -197,20 +269,39 @@ class MomentSelector:
             "response_format": {"type": "json_object"},
             "messages": [
                 {"role": "system", "content": "Return strict JSON only."},
-                {"role": "user", "content": _build_prompt(campaign, transcript, max_clips)},
+                {"role": "user", "content": prompt},
             ],
         }
         with httpx.Client(timeout=60.0) as client:
             resp = client.post(url, headers=headers, json=payload)
             resp.raise_for_status()
             content = resp.json()["choices"][0]["message"]["content"]
-        data = _extract_json_payload(content)
-        return [ClipCandidate.model_validate(item) for item in data.get("clips", [])]
+        return self._hydrate_candidates(_extract_json_payload(content), peaks)
 
     def _select_heuristic(
-        self, campaign: Campaign, transcript: Transcript, max_clips: int
+        self,
+        campaign: Campaign,
+        transcript: Transcript,
+        max_clips: int,
+        peaks: list[PeakWindow] | None = None,
     ) -> list[ClipCandidate]:
-        """Deterministic offline fallback when no LLM API key is configured."""
+        """Deterministic offline fallback powered by 4-signal peak windows when available."""
+        if peaks:
+            out: list[ClipCandidate] = []
+            for idx, p in enumerate(peaks[:max_clips], start=1):
+                lead = " ".join(p.transcript_excerpt.split()[:6]).strip(".,;:") or f"{campaign.brand} Moment #{idx}"
+                out.append(
+                    ClipCandidate(
+                        start_sec=p.start_sec,
+                        end_sec=p.end_sec,
+                        title=lead[:70],
+                        description=f"{campaign.title} — Peak #{idx}",
+                        hashtags=list(campaign.required_hashtags),
+                        hook_reason=f"Audio={p.audio_score}/35, Pacing={p.pacing_score}/25",
+                        virality_score=min(100, max(1, round(p.signal_total + 15))),
+                    )
+                )
+            return out
         total_dur = transcript.duration_sec or (
             transcript.words[-1].end if transcript.words else 0.0
         )

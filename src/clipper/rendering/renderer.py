@@ -10,7 +10,7 @@ from pathlib import Path
 import cv2
 
 from clipper.models import WordTimestamp
-from clipper.rendering.captions import build_caption_timeline
+from clipper.rendering.captions import build_caption_timeline, render_hook_banner
 from clipper.rendering.reframer import FaceTrackingReframer
 
 logger = logging.getLogger(__name__)
@@ -57,6 +57,7 @@ class ClipRenderer:
         start_sec: float,
         end_sec: float,
         words: list[WordTimestamp] | None = None,
+        hook_banner: str | None = None,
     ) -> Path:
         """Render [start_sec, end_sec] from source_video_path into output_path."""
         duration = max(0.5, end_sec - start_sec)
@@ -83,6 +84,14 @@ class ClipRenderer:
             target_width=self.target_width,
             target_height=self.target_height,
         )
+        banner_bgr = banner_alpha = None
+        banner_y = 0
+        if hook_banner and self.frame_mode == "fit_blur":
+            banner_bgr, banner_alpha, banner_y = render_hook_banner(
+                hook_banner,
+                target_width=self.target_width,
+                target_height=self.target_height,
+            )
 
         encoder_args = (
             ["-c:v", "h264_videotoolbox", "-b:v", "6M"]
@@ -160,6 +169,16 @@ class ClipRenderer:
                 src_idx += 1
 
                 vertical = reframer.reframe(frame)
+                if banner_bgr is not None and banner_alpha is not None and banner_y > 0:
+                    bh = banner_bgr.shape[0]
+                    y2 = min(banner_y + bh, vertical.shape[0])
+                    ah = y2 - banner_y
+                    if ah > 0:
+                        roi = vertical[banner_y:y2, :].astype("float32")
+                        blended = banner_bgr[:ah].astype("float32") * banner_alpha[:ah] + roi * (
+                            1.0 - banner_alpha[:ah]
+                        )
+                        vertical[banner_y:y2, :] = blended.clip(0, 255).astype("uint8")
                 t_rel = written / out_fps
                 captions.composite_onto(vertical, t_rel)
                 proc.stdin.write(vertical.tobytes())
