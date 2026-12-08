@@ -141,6 +141,8 @@ class YouTubePublisher:
                 "description": description,
                 "tags": tags,
                 "categoryId": "22",  # People & Blogs
+                "defaultLanguage": "en",
+                "defaultAudioLanguage": "en",
             },
             "status": status_body,
         }

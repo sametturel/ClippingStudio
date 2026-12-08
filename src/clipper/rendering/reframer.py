@@ -57,7 +57,9 @@ class FaceTrackingReframer:
         return (x + fw / 2.0) / scale
 
     def _reframe_fit_blur(self, frame_bgr: np.ndarray) -> np.ndarray:
-        """Preserve 100% of the wide frame centered over a darkened blurred 9:16 background."""
+        """Preserve 100% of the wide frame centered over a darkened blurred 9:16 background with subtle motion."""
+        import math
+
         h, w = frame_bgr.shape[:2]
 
         # Fast blurred background: downscale -> blur -> upscale to 9:16
@@ -67,10 +69,20 @@ class FaceTrackingReframer:
         bg_small = cv2.resize(bg_crop, (135, 240), interpolation=cv2.INTER_AREA)
         bg_small = cv2.GaussianBlur(bg_small, (21, 21), 0)
         bg = cv2.resize(bg_small, (self.target_width, self.target_height), interpolation=cv2.INTER_LINEAR)
-        # Darken background slightly so foreground video and captions pop
-        bg = (bg.astype(np.float32) * 0.42).astype(np.uint8)
+        bg = (bg.astype(np.float32) * 0.40).astype(np.uint8)
 
-        # Scale full source frame to fit 100% of target_width with zero cropping
+        # Subtle breathing micro-zoom (1.00x -> 1.04x) for visual polish & originality
+        zoom = 1.0 + 0.02 * (1.0 - math.cos(self._frame_counter * 0.05))
+        if zoom > 1.001:
+            zw = max(2, int(round(w / zoom)))
+            zh = max(2, int(round(h / zoom)))
+            zx1 = max(0, (w - zw) // 2)
+            zy1 = max(0, (h - zh) // 2)
+            src_fg = frame_bgr[zy1 : zy1 + zh, zx1 : zx1 + zw]
+        else:
+            src_fg = frame_bgr
+
+        # Scale full source frame to fit 100% of target_width
         fg_w = self.target_width
         fg_h = max(1, int(round(h * (fg_w / max(w, 1)))))
         if fg_h > self.target_height:
@@ -78,10 +90,11 @@ class FaceTrackingReframer:
             fg_w = max(1, int(round(w * (fg_h / max(h, 1)))))
 
         fg = cv2.resize(
-            frame_bgr,
+            src_fg,
             (fg_w, fg_h),
-            interpolation=cv2.INTER_AREA if w >= fg_w else cv2.INTER_CUBIC,
+            interpolation=cv2.INTER_AREA if src_fg.shape[1] >= fg_w else cv2.INTER_CUBIC,
         )
+        self._frame_counter += 1
         y_off = (self.target_height - fg_h) // 2
         x_off = (self.target_width - fg_w) // 2
         bg[y_off : y_off + fg_h, x_off : x_off + fg_w] = fg

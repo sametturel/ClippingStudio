@@ -82,7 +82,7 @@ def _build_peak_windows_prompt(
             f"{p.transcript_excerpt}"
         )
     joined = "\n\n".join(blocks)
-    return f"""You are a top viral short-form video editor (TikTok, YouTube Shorts, Reels).
+    return f"""You are an elite viral short-form growth editor (TikTok, YouTube Shorts, Reels).
 Our audio-energy & pacing detector already found the {len(peaks)} highest-energy peak windows across the entire video.
 Pick the BEST {max_clips} candidates that have the strongest 3-second hook, emotional payoff, and standalone story.
 
@@ -92,16 +92,18 @@ CAMPAIGN BRIEF:
 - Brief: {campaign.brief or "Extract high-retention moments with strong hooks."}
 - Required hashtags: {", ".join(campaign.required_hashtags) or "#Shorts"}
 
-RULES:
-1. You MUST use the exact [start_sec, end_sec] timestamps from the candidates below (do NOT invent 0-10s timestamps).
-2. Write a punchy, curiosity-gap "title" (3-6 words, ideal for a top-of-screen viral hook banner, e.g. "HE ACTUALLY ROBBED THE BANK!").
-3. Give "narrative_score" (integer 0-25) rating story payoff & loopability.
-4. Return ONLY valid JSON with key "clips" containing a list of objects with exact fields:
+STRICT RULES:
+1. Use the EXACT [start_sec, end_sec] timestamps from the candidates below.
+2. "title" (Top Viral Hook Banner, 4-7 punchy words): MUST be specific to what ACTUALLY happens in that candidate's transcript! Create a curiosity gap or shock reaction (never write generic or repeated titles across clips).
+3. "description" (2 punchy lines): Line 1 = curiosity-driven hook about the clip. Line 2 = comment-bait question CTA to boost engagement (e.g. asking viewers what they would do or rating the moment).
+4. "hashtags" (6 to 10 high-discovery tags): Always include all required hashtags PLUS niche & viral discovery tags relevant to the creator, game/topic, and emotion (e.g. #Shorts, #viral, #gaming, plus specific creator/topic tags).
+5. "narrative_score": integer 0-25 rating story payoff & loopability.
+6. Return ONLY valid JSON with key "clips" containing objects with exact fields:
    - "start_sec": number
    - "end_sec": number
-   - "title": string (3-6 punchy words for viral hook banner)
-   - "description": string (1-2 sentences)
-   - "hashtags": list of strings
+   - "title": string
+   - "description": string
+   - "hashtags": list of strings (6-10 tags)
    - "hook_reason": string
    - "narrative_score": integer 0-25
 

@@ -276,6 +276,12 @@ def publish(
     console.print(
         f"[green]{prefix}Published clip #{clip_id} to {result.platform.value}[/green] -> {result.published_url} ({result.privacy_status})"
     )
+    if result.platform == Platform.TIKTOK:
+        clip_obj = pipe.db.get_clip(clip_id)
+        if clip_obj:
+            tags = " ".join(t if t.startswith("#") else f"#{t}" for t in clip_obj.hashtags[:10])
+            console.print("\n[bold yellow]Ready-to-paste TikTok Caption:[/bold yellow]")
+            console.print(f"{clip_obj.title}\n{clip_obj.description}\n{tags}")
 
 
 @app.command()
