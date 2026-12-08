@@ -54,7 +54,7 @@ class TikTokPublisher:
         self.settings = settings
         self.db = db
 
-    def build_authorize_url(self) -> tuple[str, str, str]:
+    def build_authorize_url(self, scopes: str | None = None) -> tuple[str, str, str]:
         """Return (authorize_url, state, code_verifier) for TikTok OAuth 2.0 PKCE."""
         if not self.settings.tiktok_client_key:
             raise ValueError("TIKTOK_CLIENT_KEY is not configured in .env")
@@ -62,7 +62,7 @@ class TikTokPublisher:
         verifier, challenge = _generate_pkce_pair()
         params = {
             "client_key": self.settings.tiktok_client_key,
-            "scope": TIKTOK_SCOPES,
+            "scope": scopes or self.settings.tiktok_scopes,
             "response_type": "code",
             "redirect_uri": self.settings.tiktok_redirect_uri,
             "state": state,
@@ -94,9 +94,9 @@ class TikTokPublisher:
         self._save_token(data)
         return data
 
-    def authenticate_interactive(self, code_callback=None) -> Path:
+    def authenticate_interactive(self, code_callback=None, scopes: str | None = None) -> Path:
         """Open browser for TikTok OAuth 2.0 PKCE and save the resulting token."""
-        auth_url, _state, verifier = self.build_authorize_url()
+        auth_url, _state, verifier = self.build_authorize_url(scopes=scopes)
         redirect = self.settings.tiktok_redirect_uri
         webbrowser.open(auth_url)
 
@@ -204,8 +204,13 @@ class TikTokPublisher:
 
         access_token = self._get_access_token()
         file_size = video_path.stat().st_size
-        chunk_size = min(CHUNK_SIZE_BYTES, file_size)
-        total_chunks = max(1, (file_size + chunk_size - 1) // chunk_size)
+        # TikTok rule: <= 64MB must be uploaded in a single chunk; > 64MB uses floor(size / chunk_size)
+        if file_size <= 64 * 1024 * 1024:
+            chunk_size = file_size
+            total_chunks = 1
+        else:
+            chunk_size = CHUNK_SIZE_BYTES
+            total_chunks = max(1, file_size // chunk_size)
 
         headers = {
             "Authorization": f"Bearer {access_token}",
@@ -252,11 +257,12 @@ class TikTokPublisher:
             publish_id = str(init_data["data"]["publish_id"])
             upload_url = str(init_data["data"]["upload_url"])
 
-            # Upload MP4 chunks via PUT
+            # Upload MP4 chunks via PUT (final chunk absorbs any trailing remainder)
             with video_path.open("rb") as fh:
                 offset = 0
-                while offset < file_size:
-                    chunk = fh.read(chunk_size)
+                for chunk_idx in range(total_chunks):
+                    read_size = (file_size - offset) if chunk_idx == total_chunks - 1 else chunk_size
+                    chunk = fh.read(read_size)
                     if not chunk:
                         break
                     end_byte = offset + len(chunk) - 1

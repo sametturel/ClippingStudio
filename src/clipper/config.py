@@ -82,6 +82,9 @@ class Settings(BaseSettings):
     tiktok_mode: Literal["inbox", "direct"] = Field(
         default="inbox", alias="CLIPPER_TIKTOK_MODE"
     )
+    tiktok_scopes: str = Field(
+        default="user.info.basic,video.upload", alias="TIKTOK_SCOPES"
+    )
     tiktok_daily_upload_limit: int = Field(default=20, alias="CLIPPER_TIKTOK_DAILY_UPLOAD_LIMIT")
 
     # Discovery thresholds

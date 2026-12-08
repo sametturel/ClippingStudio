@@ -291,7 +291,11 @@ def auth(
 
 
 @app.command("auth-tiktok")
-def auth_tiktok() -> None:
+def auth_tiktok(
+    scopes: str | None = typer.Option(
+        None, "--scopes", help="Comma-separated TikTok scopes (default: user.info.basic,video.upload)."
+    ),
+) -> None:
     """Authenticate TikTok Content Posting API via OAuth 2.0 PKCE and store token."""
     pipe = _get_pipeline()
     from clipper.publishing import TikTokPublisher
@@ -306,7 +310,7 @@ def auth_tiktok() -> None:
         )
         return typer.prompt("Authorization code")
 
-    token_path = tk.authenticate_interactive(code_callback=_prompt_for_code)
+    token_path = tk.authenticate_interactive(code_callback=_prompt_for_code, scopes=scopes)
     console.print(f"[green]TikTok OAuth authentication successful![/green] Token saved to {token_path}")
 
 
