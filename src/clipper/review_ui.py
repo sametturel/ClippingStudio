@@ -56,7 +56,8 @@ def create_review_app(pipeline: ClippingPipeline) -> FastAPI:
                     <div class="actions">
                       <form method="post" action="/clips/{clip.id}/approve"><button class="btn ok">Approve</button></form>
                       <form method="post" action="/clips/{clip.id}/reject"><button class="btn err">Reject</button></form>
-                      <form method="post" action="/clips/{clip.id}/publish?dry_run=true"><button class="btn">YT Dry-Run</button></form>
+                      <form method="post" action="/clips/{clip.id}/publish?platform=youtube&dry_run=true"><button class="btn">YT Dry-Run</button></form>
+                      <form method="post" action="/clips/{clip.id}/publish?platform=tiktok&dry_run=false"><button class="btn">TikTok Draft</button></form>
                     </div>
                   </div>
                 </article>
@@ -132,11 +133,15 @@ def create_review_app(pipeline: ClippingPipeline) -> FastAPI:
         return RedirectResponse(url="/", status_code=303)
 
     @app.post("/clips/{clip_id}/publish")
-    def publish_clip(clip_id: int, dry_run: bool = True) -> dict:
+    def publish_clip(
+        clip_id: int,
+        platform: Platform = Platform.YOUTUBE,
+        dry_run: bool = True,
+    ) -> dict:
         try:
             res = pipeline.publish_clip(
                 clip_id=clip_id,
-                platform=Platform.YOUTUBE,
+                platform=platform,
                 dry_run=dry_run,
                 force=dry_run,
             )

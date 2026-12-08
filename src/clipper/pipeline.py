@@ -211,7 +211,7 @@ class ClippingPipeline:
         if platform == Platform.YOUTUBE:
             return YouTubePublisher(self.settings, self.db)
         if platform == Platform.TIKTOK:
-            return TikTokPublisher()
+            return TikTokPublisher(self.settings, self.db)
         if platform == Platform.INSTAGRAM:
             return InstagramPublisher()
         raise ValueError(f"Unsupported platform: {platform}")

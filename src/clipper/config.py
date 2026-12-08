@@ -69,6 +69,21 @@ class Settings(BaseSettings):
     )
     youtube_oauth_port: int = Field(default=8765, alias="CLIPPER_YOUTUBE_OAUTH_PORT")
 
+    # TikTok Content Posting API
+    tiktok_client_key: str = Field(default="", alias="TIKTOK_CLIENT_KEY")
+    tiktok_client_secret: str = Field(default="", alias="TIKTOK_CLIENT_SECRET")
+    tiktok_redirect_uri: str = Field(
+        default="https://sametturel.github.io/ClippingStudio/callback.html",
+        alias="TIKTOK_REDIRECT_URI",
+    )
+    tiktok_token_path: Path = Field(
+        default=Path("./secrets/tiktok_token.json"), alias="TIKTOK_TOKEN_PATH"
+    )
+    tiktok_mode: Literal["inbox", "direct"] = Field(
+        default="inbox", alias="CLIPPER_TIKTOK_MODE"
+    )
+    tiktok_daily_upload_limit: int = Field(default=20, alias="CLIPPER_TIKTOK_DAILY_UPLOAD_LIMIT")
+
     # Discovery thresholds
     min_cpm_usd: float = Field(default=1.0, alias="CLIPPER_MIN_CPM_USD")
     min_remaining_budget_usd: float = Field(default=500.0, alias="CLIPPER_MIN_REMAINING_BUDGET_USD")

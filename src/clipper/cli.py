@@ -290,6 +290,26 @@ def auth(
     console.print(f"[green]YouTube OAuth authentication successful![/green] Token saved to {token_path}")
 
 
+@app.command("auth-tiktok")
+def auth_tiktok() -> None:
+    """Authenticate TikTok Content Posting API via OAuth 2.0 PKCE and store token."""
+    pipe = _get_pipeline()
+    from clipper.publishing import TikTokPublisher
+
+    tk = TikTokPublisher(pipe.settings, pipe.db)
+
+    def _prompt_for_code(auth_url: str) -> str:
+        console.print("\n[cyan]Opening TikTok authorization URL in your browser:[/cyan]")
+        console.print(auth_url)
+        console.print(
+            "\nAfter approving, copy the [bold yellow]code[/bold yellow] shown on the callback page and paste it below:"
+        )
+        return typer.prompt("Authorization code")
+
+    token_path = tk.authenticate_interactive(code_callback=_prompt_for_code)
+    console.print(f"[green]TikTok OAuth authentication successful![/green] Token saved to {token_path}")
+
+
 @app.command()
 def review(
     host: str | None = typer.Option(None, "--host", help="Bind host."),
