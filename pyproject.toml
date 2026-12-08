@@ -1,0 +1,57 @@
+[project]
+name = "clipper"
+version = "0.1.0"
+description = "Production-ready AI Clipping Agent: campaign discovery, licensed source processing, 9:16 reframing & karaoke captions, and multi-platform Shorts publishing."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2.10.0",
+    "pydantic-settings>=2.7.0",
+    "typer>=0.15.0",
+    "rich>=13.9.0",
+    "httpx>=0.28.0",
+    "pyyaml>=6.0.2",
+    "yt-dlp>=2025.1.0",
+    "faster-whisper>=1.1.0",
+    "opencv-python-headless>=4.10.0,<5.0.0",
+    "pillow>=11.0.0",
+    "numpy>=2.0.0",
+    "google-genai>=1.0.0",
+    "google-api-python-client>=2.160.0",
+    "google-auth-oauthlib>=1.2.1",
+    "fastapi>=0.115.0",
+    "uvicorn>=0.34.0",
+]
+
+[project.optional-dependencies]
+apple = [
+    "mlx-whisper>=0.4.2",
+]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.25.0",
+    "ruff>=0.9.0",
+]
+
+[project.scripts]
+clipper = "clipper.cli:app"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/clipper"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["B008", "E501"]

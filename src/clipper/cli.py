@@ -1,0 +1,303 @@
+"""Command-line interface for the AI Clipping Agent."""
+
+from __future__ import annotations
+
+import logging
+
+import typer
+import uvicorn
+from rich.console import Console
+from rich.table import Table
+
+from clipper.config import Settings
+from clipper.models import Campaign, ClipStatus, Platform
+from clipper.pipeline import ClippingPipeline
+from clipper.review_ui import create_review_app
+
+app = typer.Typer(
+    name="clipper",
+    help="Production-ready AI Clipping Agent for campaign discovery, 9:16 video processing, and YouTube Shorts publishing.",
+    no_args_is_help=True,
+)
+campaign_app = typer.Typer(help="Manage licensed clipping campaigns.")
+app.add_typer(campaign_app, name="campaign")
+
+console = Console()
+
+
+def _get_pipeline() -> ClippingPipeline:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    )
+    return ClippingPipeline(Settings())
+
+
+@app.command()
+def status() -> None:
+    """Show runtime configuration, active hardware encoder, and database stats."""
+    pipe = _get_pipeline()
+    stats = pipe.db.get_stats()
+    table = Table(title="AI Clipping Agent — Status")
+    table.add_column("Metric", style="cyan")
+    table.add_column("Value", style="bold")
+    table.add_row(
+        "LLM Provider",
+        f"{pipe.settings.resolved_llm_provider()} ({pipe.settings.resolved_llm_model()})",
+    )
+    table.add_row("Video Encoder", pipe.renderer.encoder)
+    table.add_row("Database", str(pipe.settings.db_path))
+    table.add_row("Active Campaigns", str(stats["active_campaigns"]))
+    table.add_row("Ingested Sources", str(stats["sources"]))
+    table.add_row("Clips Total", str(stats["clips_total"]))
+    table.add_row("Pending Review", str(stats["clips_pending_review"]))
+    table.add_row("Approved", str(stats["clips_approved"]))
+    table.add_row("Published", str(stats["clips_published"]))
+    table.add_row(
+        "YouTube Uploads Today",
+        f"{pipe.db.count_publications_today(Platform.YOUTUBE)}/{pipe.settings.youtube_daily_upload_limit}",
+    )
+    console.print(table)
+
+
+@app.command()
+def discover(
+    local_only: bool = typer.Option(
+        False, "--local-only", help="Only load campaigns from campaigns.yaml (skip remote scraping)."
+    ),
+) -> None:
+    """Discover and score active clipping campaigns."""
+    pipe = _get_pipeline()
+    campaigns = pipe.discover_campaigns(include_remote=not local_only)
+    if not campaigns:
+        console.print("[yellow]No active campaigns matched your CPM/budget filters.[/yellow]")
+        return
+
+    table = Table(title=f"Discovered Campaigns ({len(campaigns)})")
+    table.add_column("ID", style="cyan")
+    table.add_column("Score", style="green")
+    table.add_column("Brand")
+    table.add_column("Title")
+    table.add_column("CPM ($)")
+    table.add_column("Remaining ($)")
+    table.add_column("Provider", style="dim")
+    for c in campaigns:
+        table.add_row(
+            str(c.id),
+            f"{c.opportunity_score:.1f}",
+            c.brand,
+            c.title[:48],
+            f"${c.cpm_usd:.2f}",
+            f"${c.remaining_budget_usd:,.0f}",
+            c.provider,
+        )
+    console.print(table)
+
+
+@campaign_app.command("list")
+def campaign_list() -> None:
+    """List saved campaigns ordered by opportunity score."""
+    pipe = _get_pipeline()
+    campaigns = pipe.db.list_campaigns(active_only=True)
+    table = Table(title="Saved Campaigns")
+    table.add_column("ID", style="cyan")
+    table.add_column("Score", style="green")
+    table.add_column("Brand")
+    table.add_column("Title")
+    table.add_column("CPM ($)")
+    table.add_column("Budget Left ($)")
+    for c in campaigns:
+        table.add_row(
+            str(c.id),
+            f"{c.opportunity_score:.1f}",
+            c.brand,
+            c.title[:50],
+            f"${c.cpm_usd:.2f}",
+            f"${c.remaining_budget_usd:,.0f}",
+        )
+    console.print(table)
+
+
+@campaign_app.command("add")
+def campaign_add(
+    external_id: str = typer.Option(..., "--id", help="Unique campaign slug/ID."),
+    title: str = typer.Option(..., "--title", help="Campaign title."),
+    brand: str = typer.Option(..., "--brand", help="Brand or creator name."),
+    cpm: float = typer.Option(1.5, "--cpm", help="Payout per 1,000 views in USD."),
+    budget: float = typer.Option(5000.0, "--budget", help="Remaining campaign budget in USD."),
+    brief: str = typer.Option("", "--brief", help="Campaign rules and content brief."),
+    hashtag: list[str] = typer.Option(["#Shorts"], "--hashtag", help="Required hashtag(s)."),
+) -> None:
+    """Register a licensed clipping campaign manually."""
+    pipe = _get_pipeline()
+    saved = pipe.add_campaign(
+        Campaign(
+            external_id=external_id,
+            provider="cli",
+            title=title,
+            brand=brand,
+            cpm_usd=cpm,
+            total_budget_usd=budget,
+            remaining_budget_usd=budget,
+            required_hashtags=hashtag,
+            brief=brief,
+        )
+    )
+    console.print(
+        f"[green]Saved campaign #{saved.id}[/green] ({saved.title}) — Opportunity Score: {saved.opportunity_score:.1f}"
+    )
+
+
+@app.command("find-sources")
+def find_sources(
+    campaign_id: int = typer.Option(..., "--campaign", "-c", help="Target campaign ID."),
+    limit: int = typer.Option(5, "--limit", "-n", help="Max source videos to find."),
+    min_duration: int = typer.Option(
+        180, "--min-duration", help="Minimum source video duration in seconds."
+    ),
+) -> None:
+    """Automatically find long-form source videos for a discovered campaign."""
+    pipe = _get_pipeline()
+    sources = pipe.find_campaign_sources(
+        campaign_id=campaign_id, limit=limit, min_duration_sec=min_duration
+    )
+    if not sources:
+        console.print("[yellow]No matching long-form source videos found.[/yellow]")
+        return
+
+    table = Table(title=f"Discovered Source Videos for Campaign #{campaign_id}")
+    table.add_column("#", style="cyan")
+    table.add_column("Channel")
+    table.add_column("Duration")
+    table.add_column("Title")
+    table.add_column("URL", style="blue")
+    for idx, src in enumerate(sources, start=1):
+        mins = f"{int(src.duration_sec // 60)}m {int(src.duration_sec % 60):02d}s" if src.duration_sec else "-"
+        table.add_row(str(idx), src.channel[:24], mins, src.title[:44], src.url)
+    console.print(table)
+
+
+@app.command()
+def process(
+    campaign_id: int = typer.Option(..., "--campaign", "-c", help="Target campaign ID."),
+    source: str = typer.Option(..., "--source", "-s", help="Licensed source video URL or local path."),
+    max_clips: int = typer.Option(3, "--max-clips", "-n", help="Maximum clips to generate."),
+) -> None:
+    """Ingest, transcribe, select viral moments, and render 9:16 captioned Shorts."""
+    pipe = _get_pipeline()
+    clips = pipe.process_source(campaign_id=campaign_id, source_url=source, max_clips=max_clips)
+    if not clips:
+        console.print("[yellow]No clips were rendered.[/yellow]")
+        return
+
+    table = Table(title=f"Rendered Clips ({len(clips)})")
+    table.add_column("ID", style="cyan")
+    table.add_column("Status")
+    table.add_column("Score", style="green")
+    table.add_column("Compliance")
+    table.add_column("Duration")
+    table.add_column("Title")
+    table.add_column("File", style="dim")
+    for clip in clips:
+        table.add_row(
+            str(clip.id),
+            clip.status.value,
+            str(clip.virality_score),
+            "PASS" if clip.compliance_passed else "FAIL",
+            f"{clip.end_sec - clip.start_sec:.1f}s",
+            clip.title[:40],
+            clip.output_path,
+        )
+    console.print(table)
+
+
+@app.command()
+def clips(
+    status_filter: ClipStatus | None = typer.Option(None, "--status", help="Filter by clip status."),
+) -> None:
+    """List generated clips in the database."""
+    pipe = _get_pipeline()
+    items = pipe.db.list_clips(status=status_filter)
+    table = Table(title=f"Clips ({len(items)})")
+    table.add_column("ID", style="cyan")
+    table.add_column("Campaign")
+    table.add_column("Status")
+    table.add_column("Score")
+    table.add_column("Compliance")
+    table.add_column("Title")
+    for clip in items:
+        table.add_row(
+            str(clip.id),
+            str(clip.campaign_id),
+            clip.status.value,
+            str(clip.virality_score),
+            "PASS" if clip.compliance_passed else "FAIL",
+            clip.title[:48],
+        )
+    console.print(table)
+
+
+@app.command()
+def approve(clip_id: int = typer.Argument(..., help="Clip ID to approve for publishing.")) -> None:
+    """Approve a clip in the review queue."""
+    pipe = _get_pipeline()
+    updated = pipe.db.update_clip_status(clip_id, ClipStatus.APPROVED)
+    if not updated:
+        console.print(f"[red]Clip #{clip_id} not found.[/red]")
+        raise typer.Exit(code=1)
+    console.print(f"[green]Clip #{clip_id} approved.[/green]")
+
+
+@app.command()
+def publish(
+    clip_id: int = typer.Option(..., "--clip", help="Clip ID to publish."),
+    platform: Platform = typer.Option(Platform.YOUTUBE, "--platform", help="Target platform."),
+    privacy: str | None = typer.Option(None, "--privacy", help="public | unlisted | private"),
+    publish_at: str | None = typer.Option(
+        None, "--publish-at", help="Optional RFC3339 schedule time (e.g. 2026-12-08T18:00:00Z)."
+    ),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Validate everything without uploading."),
+    force: bool = typer.Option(False, "--force", help="Bypass approval/compliance gate."),
+) -> None:
+    """Publish an approved clip to YouTube Shorts (or Phase-2 platforms)."""
+    pipe = _get_pipeline()
+    result = pipe.publish_clip(
+        clip_id=clip_id,
+        platform=platform,
+        privacy_status=privacy,
+        publish_at=publish_at,
+        dry_run=dry_run,
+        force=force,
+    )
+    prefix = "[DRY RUN] " if result.dry_run else ""
+    console.print(
+        f"[green]{prefix}Published clip #{clip_id} to {result.platform.value}[/green] -> {result.published_url} ({result.privacy_status})"
+    )
+
+
+@app.command()
+def auth(
+    port: int | None = typer.Option(
+        None, "--port", help="Local callback port (default: 8765 for web clients, auto for desktop)."
+    ),
+) -> None:
+    """Authenticate YouTube Data API v3 via OAuth 2.0 and store refresh token."""
+    pipe = _get_pipeline()
+    from clipper.publishing import YouTubePublisher
+
+    yt = YouTubePublisher(pipe.settings, pipe.db)
+    token_path = yt.authenticate(port=port)
+    console.print(f"[green]YouTube OAuth authentication successful![/green] Token saved to {token_path}")
+
+
+@app.command()
+def review(
+    host: str | None = typer.Option(None, "--host", help="Bind host."),
+    port: int | None = typer.Option(None, "--port", help="Bind port."),
+) -> None:
+    """Launch the local FastAPI Review Dashboard."""
+    pipe = _get_pipeline()
+    bind_host = host or pipe.settings.review_host
+    bind_port = port or pipe.settings.review_port
+    console.print(f"[cyan]Starting Review Dashboard at http://{bind_host}:{bind_port}[/cyan]")
+    uvicorn.run(create_review_app(pipe), host=bind_host, port=bind_port)

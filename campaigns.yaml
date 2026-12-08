@@ -1,0 +1,22 @@
+# Manuel / İzinli Clipping Kampanyaları
+# Buraya Whop / Content Rewards veya doğrudan marka anlaşmalı izinli kampanyalarınızı ekleyebilirsiniz.
+campaigns:
+  - external_id: "sample-creator-podcast-01"
+    provider: "manual"
+    title: "Founder Stories Podcast — YouTube Shorts Clipping"
+    brand: "Founder Stories"
+    cpm_usd: 2.0
+    total_budget_usd: 15000.0
+    remaining_budget_usd: 11200.0
+    platforms: ["youtube", "tiktok", "instagram"]
+    min_duration_sec: 20
+    max_duration_sec: 58
+    required_hashtags: ["#Shorts", "#FounderStories"]
+    forbidden_terms: ["guaranteed money", "financial advice"]
+    brief: >
+      Extract high-retention moments with a strong opening hook in the first 3 seconds.
+      Focus on actionable business insights, contrarian takes, or emotional stories.
+      No third-party watermarks. Vertical 9:16 with readable bold captions.
+    allowed_sources: []
+    campaign_url: "https://contentrewards.com/discover"
+    active: true
