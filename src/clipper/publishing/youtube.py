@@ -135,13 +135,18 @@ class YouTubePublisher:
         if publish_at:
             status_body["publishAt"] = publish_at
 
+        lang = (
+            "tr"
+            if any(ch in f"{title} {description}" for ch in "çğıöşüÇĞİÖŞÜ")
+            else "en"
+        )
         body = {
             "snippet": {
                 "title": title,
                 "description": description,
                 "tags": tags,
                 "categoryId": "22",  # People & Blogs
-                "defaultLanguage": "en",
+                "defaultLanguage": lang,
                 "defaultAudioLanguage": "en",
             },
             "status": status_body,

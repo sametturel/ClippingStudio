@@ -241,6 +241,75 @@ def clips(
 
 
 @app.command()
+def localize(
+    clip_id: int = typer.Option(..., "--clip", "-c", help="Existing clip ID to localize."),
+    lang: str = typer.Option("tr", "--lang", "-l", help="Target language code (e.g. tr)."),
+) -> None:
+    """Translate a clip's hook banner, karaoke captions, description, and tags into another language and re-render."""
+    from pathlib import Path
+
+    from clipper.intelligence.translator import localize_clip
+    from clipper.models import ClipRecord, Transcript
+
+    pipe = _get_pipeline()
+    orig = pipe.db.get_clip(clip_id)
+    if orig is None:
+        console.print(f"[red]Clip #{clip_id} not found.[/red]")
+        raise typer.Exit(code=1)
+
+    source = pipe.db.get_source(orig.source_id)
+    if source is None or not source.transcript_path or not Path(source.transcript_path).exists():
+        console.print(f"[red]Source video or transcript missing for clip #{clip_id}.[/red]")
+        raise typer.Exit(code=1)
+
+    transcript = Transcript.model_validate_json(
+        Path(source.transcript_path).read_text(encoding="utf-8")
+    )
+    localized = localize_clip(
+        settings=pipe.settings,
+        title=orig.title,
+        description=orig.description,
+        hashtags=orig.hashtags,
+        words=transcript.words,
+        start_sec=orig.start_sec,
+        end_sec=orig.end_sec,
+        target_lang=lang,
+    )
+
+    new_clip = pipe.db.create_clip(
+        ClipRecord(
+            campaign_id=orig.campaign_id,
+            source_id=orig.source_id,
+            start_sec=orig.start_sec,
+            end_sec=orig.end_sec,
+            title=localized.title,
+            description=localized.description,
+            hashtags=localized.hashtags,
+            hook_reason=f"Localized ({lang}) from Clip #{orig.id}",
+            virality_score=orig.virality_score,
+            compliance_passed=orig.compliance_passed,
+            compliance_notes=orig.compliance_notes,
+            status=ClipStatus.CANDIDATE,
+        )
+    )
+    assert new_clip.id is not None
+    out_path = pipe.settings.renders_dir / f"camp{orig.campaign_id}_clip{new_clip.id}_{lang}.mp4"
+    pipe.renderer.render_clip(
+        source_video_path=Path(source.local_video_path),
+        output_path=out_path,
+        start_sec=orig.start_sec,
+        end_sec=orig.end_sec,
+        words=localized.words,
+        hook_banner=localized.title,
+    )
+    pipe.db.update_clip_status(new_clip.id, ClipStatus.PENDING_REVIEW, output_path=str(out_path))
+    console.print(f"[green]Created localized ({lang}) Clip #{new_clip.id}[/green] -> {out_path}")
+    console.print(f"[bold yellow]Title:[/bold yellow] {localized.title}")
+    console.print(f"[bold yellow]Desc :[/bold yellow] {localized.description}")
+    console.print(f"[bold yellow]Tags :[/bold yellow] {' '.join(localized.hashtags)}")
+
+
+@app.command()
 def approve(clip_id: int = typer.Argument(..., help="Clip ID to approve for publishing.")) -> None:
     """Approve a clip in the review queue."""
     pipe = _get_pipeline()

@@ -80,6 +80,13 @@ class CaptionTimeline:
         return frame_bgr
 
 
+def _smart_upper(text: str) -> str:
+    """Uppercase preserving Turkish dotted/dotless I rules when Turkish chars are present."""
+    if any(ch in text for ch in "çğıöşüÇĞİÖŞÜ"):
+        return text.replace("i", "İ").replace("ı", "I").upper()
+    return text.upper()
+
+
 def _render_caption_band(
     words: list[str],
     active_index: int,
@@ -91,7 +98,7 @@ def _render_caption_band(
     img = Image.new("RGBA", (width, band_height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
 
-    display_words = [w.upper() for w in words]
+    display_words = [_smart_upper(w) for w in words]
     max_text_width = width - 96
     gap = 20
     pad_x = 16
@@ -206,7 +213,7 @@ def render_hook_banner(
     target_height: int = 1920,
 ) -> tuple[np.ndarray, np.ndarray, int]:
     """Render a high-contrast 1-2 line viral hook headline for the upper blurred zone."""
-    cleaned = text.strip().upper()
+    cleaned = _smart_upper(text.strip())
     if not cleaned:
         empty = np.zeros((1, target_width, 3), dtype=np.uint8)
         alpha = np.zeros((1, target_width, 1), dtype=np.float32)
