@@ -49,6 +49,19 @@ async def _synthesize_async(
     return output_path, words, round(max_end, 2)
 
 
+FALLBACK_VOICES = {
+    "tr": [
+        "en-US-AndrewMultilingualNeural",
+        "en-US-BrianMultilingualNeural",
+        "tr-TR-EmelNeural",
+    ],
+    "en": [
+        "en-US-AndrewMultilingualNeural",
+        "en-US-BrianMultilingualNeural",
+    ],
+}
+
+
 def synthesize_voiceover(
     text: str,
     output_path: Path,
@@ -57,14 +70,25 @@ def synthesize_voiceover(
     rate: str = "+6%",
     clip_start_offset: float = 0.0,
 ) -> tuple[Path, list[WordTimestamp], float]:
-    """Synthesize neural intro narration MP3 and return (path, words, duration_sec)."""
-    chosen_voice = voice or DEFAULT_VOICES.get(lang.lower(), "en-US-AndrewMultilingualNeural")
-    return asyncio.run(
-        _synthesize_async(
-            text=text.strip(),
-            output_path=Path(output_path),
-            voice=chosen_voice,
-            rate=rate,
-            clip_start_offset=clip_start_offset,
-        )
-    )
+    """Synthesize neural intro narration MP3 with retry & fallback voices."""
+    import time
+
+    candidates = [voice] if voice else list(FALLBACK_VOICES.get(lang.lower(), FALLBACK_VOICES["tr"]))
+    last_exc: Exception | None = None
+    for chosen_voice in candidates:
+        for attempt in range(2):
+            try:
+                return asyncio.run(
+                    _synthesize_async(
+                        text=text.strip(),
+                        output_path=Path(output_path),
+                        voice=chosen_voice,
+                        rate=rate,
+                        clip_start_offset=clip_start_offset,
+                    )
+                )
+            except Exception as exc:
+                last_exc = exc
+                time.sleep(1.0 + attempt)
+    assert last_exc is not None
+    raise last_exc

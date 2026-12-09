@@ -248,13 +248,17 @@ def localize(
         True, "--voiceover/--no-voiceover", help="Synthesize neural narrator voiceover and duck original audio."
     ),
     voice: str | None = typer.Option(
-        None, "--voice", help="Optional edge-tts voice name (default: tr-TR-AhmetNeural)."
+        None, "--voice", help="Optional edge-tts voice name (default: en-US-AndrewMultilingualNeural)."
     ),
+    title_override: str | None = typer.Option(None, "--title", help="Optional custom hook banner title."),
+    script_override: str | None = typer.Option(None, "--script", help="Optional custom 3-4s intro narration script."),
+    desc_override: str | None = typer.Option(None, "--desc", help="Optional custom description."),
+    tags_override: str | None = typer.Option(None, "--tags", help="Optional space-separated hashtags."),
 ) -> None:
     """Create a localized storytelling clip with optional neural voiceover + synced karaoke captions."""
     from pathlib import Path
 
-    from clipper.intelligence.translator import localize_clip
+    from clipper.intelligence.translator import LocalizedClipContent, localize_clip
     from clipper.models import ClipRecord, Transcript
     from clipper.rendering.voiceover import synthesize_voiceover
 
@@ -269,19 +273,33 @@ def localize(
         console.print(f"[red]Source video or transcript missing for clip #{clip_id}.[/red]")
         raise typer.Exit(code=1)
 
-    transcript = Transcript.model_validate_json(
-        Path(source.transcript_path).read_text(encoding="utf-8")
-    )
-    localized = localize_clip(
-        settings=pipe.settings,
-        title=orig.title,
-        description=orig.description,
-        hashtags=orig.hashtags,
-        words=transcript.words,
-        start_sec=orig.start_sec,
-        end_sec=orig.end_sec,
-        target_lang=lang,
-    )
+    if title_override and script_override:
+        parsed_tags = [
+            (t if t.startswith("#") else f"#{t}")
+            for t in (tags_override or "#Shorts #keşfet #viral").split()
+            if t.strip()
+        ]
+        localized = LocalizedClipContent(
+            title=title_override.strip(),
+            description=(desc_override or script_override).strip(),
+            hashtags=parsed_tags,
+            words=[],
+            narration_script=script_override.strip(),
+        )
+    else:
+        transcript = Transcript.model_validate_json(
+            Path(source.transcript_path).read_text(encoding="utf-8")
+        )
+        localized = localize_clip(
+            settings=pipe.settings,
+            title=orig.title,
+            description=orig.description,
+            hashtags=orig.hashtags,
+            words=transcript.words,
+            start_sec=orig.start_sec,
+            end_sec=orig.end_sec,
+            target_lang=lang,
+        )
 
     new_clip = pipe.db.create_clip(
         ClipRecord(
@@ -374,9 +392,17 @@ def publish(
     if result.platform == Platform.TIKTOK:
         clip_obj = pipe.db.get_clip(clip_id)
         if clip_obj:
+            import subprocess
+
             tags = " ".join(t if t.startswith("#") else f"#{t}" for t in clip_obj.hashtags[:10])
+            caption_block = f"{clip_obj.title}\n{clip_obj.description}\n{tags}"
+            try:
+                subprocess.run(["pbcopy"], input=caption_block.encode("utf-8"), check=False)
+                console.print("[dim](TikTok açıklaması otomatik olarak panoya kopyalandı)[/dim]")
+            except FileNotFoundError:
+                pass
             console.print("\n[bold yellow]Ready-to-paste TikTok Caption:[/bold yellow]")
-            console.print(f"{clip_obj.title}\n{clip_obj.description}\n{tags}")
+            console.print(caption_block)
 
 
 @app.command()

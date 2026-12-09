@@ -97,10 +97,10 @@ SCENE CONTEXT:
 - Raw dialogue (context only): {spoken_context[:600]}
 
 STRICT RULES:
-1. "title": Punchy 3-5 word {lang_name} top-of-screen hook banner (e.g. "POLİSTEN KAÇMAYA ÇALIŞTI!").
-2. "intro_hook": EXACTLY ONE natural, spoken {lang_name} sentence (8 to 13 words max, ~3-4 seconds when spoken) that hooks the viewer into watching the clip (e.g. "GTA 6'da polise çarpıp kaçmaya çalışınca işler bir anda karıştı!").
+1. "title": Punchy 3-5 word {lang_name} top-of-screen hook banner strictly matching the actual video topic.
+2. "intro_hook": EXACTLY ONE natural, grammatically perfect spoken {lang_name} sentence (8 to 13 words max, ~3-4 seconds when spoken) that accurately introduces what happens in the clip.
 3. "description": 2 short {lang_name} lines for TikTok/YouTube caption with a comment-bait question.
-4. "hashtags": 8 high-discovery tags mixing {lang_name} (#keşfet, #oyun, #gta6, #shorts, #viral) and game/topic tags.
+4. "hashtags": 8 high-discovery tags strictly relevant to THIS video's actual topic (do NOT include unrelated game/topic tags).
 5. Return ONLY valid UTF-8 JSON with exact keys: "title", "intro_hook", "description", "hashtags".
 """
 
