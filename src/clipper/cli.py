@@ -244,8 +244,15 @@ def clips(
 def localize(
     clip_id: int = typer.Option(..., "--clip", "-c", help="Existing clip ID to localize."),
     lang: str = typer.Option("tr", "--lang", "-l", help="Target language code (e.g. tr)."),
-    voiceover: bool = typer.Option(
-        True, "--voiceover/--no-voiceover", help="Synthesize neural narrator voiceover and duck original audio."
+    style: str = typer.Option(
+        "auto",
+        "--style",
+        help="Editorial mode: auto | action_gaming (4s intro VO) | educational_talk (full translated subtitles) | music_edit.",
+    ),
+    voiceover: bool | None = typer.Option(
+        None,
+        "--voiceover/--no-voiceover",
+        help="Force voiceover on/off (default: auto based on detected content style).",
     ),
     voice: str | None = typer.Option(
         None, "--voice", help="Optional edge-tts voice name (default: en-US-AndrewMultilingualNeural)."
@@ -255,10 +262,14 @@ def localize(
     desc_override: str | None = typer.Option(None, "--desc", help="Optional custom description."),
     tags_override: str | None = typer.Option(None, "--tags", help="Optional space-separated hashtags."),
 ) -> None:
-    """Create a localized storytelling clip with optional neural voiceover + synced karaoke captions."""
+    """Create a content-aware localized clip (auto-selects intro VO vs full translated subtitles)."""
     from pathlib import Path
 
-    from clipper.intelligence.translator import LocalizedClipContent, localize_clip
+    from clipper.intelligence.translator import (
+        ContentStyle,
+        LocalizedClipContent,
+        localize_clip,
+    )
     from clipper.models import ClipRecord, Transcript
     from clipper.rendering.voiceover import synthesize_voiceover
 
@@ -273,6 +284,7 @@ def localize(
         console.print(f"[red]Source video or transcript missing for clip #{clip_id}.[/red]")
         raise typer.Exit(code=1)
 
+    campaign = pipe.db.get_campaign(orig.campaign_id)
     if title_override and script_override:
         parsed_tags = [
             (t if t.startswith("#") else f"#{t}")
@@ -280,11 +292,13 @@ def localize(
             if t.strip()
         ]
         localized = LocalizedClipContent(
+            style=ContentStyle.ACTION_GAMING,
             title=title_override.strip(),
             description=(desc_override or script_override).strip(),
             hashtags=parsed_tags,
             words=[],
             narration_script=script_override.strip(),
+            use_intro_voiceover=True,
         )
     else:
         transcript = Transcript.model_validate_json(
@@ -299,8 +313,11 @@ def localize(
             start_sec=orig.start_sec,
             end_sec=orig.end_sec,
             target_lang=lang,
+            campaign=campaign,
+            style=style,
         )
 
+    should_vo = localized.use_intro_voiceover if voiceover is None else voiceover
     new_clip = pipe.db.create_clip(
         ClipRecord(
             campaign_id=orig.campaign_id,
@@ -310,7 +327,7 @@ def localize(
             title=localized.title,
             description=localized.description,
             hashtags=localized.hashtags,
-            hook_reason=f"Localized ({lang}, voiceover={voiceover}) from Clip #{orig.id}",
+            hook_reason=f"Localized ({lang}, style={localized.style.value}, vo={should_vo}) from Clip #{orig.id}",
             virality_score=orig.virality_score,
             compliance_passed=orig.compliance_passed,
             compliance_notes=orig.compliance_notes,
@@ -322,7 +339,7 @@ def localize(
     vo_path: Path | None = None
     vo_dur: float | None = None
     caption_words = localized.words
-    if voiceover and localized.narration_script:
+    if should_vo and localized.narration_script:
         vo_file = pipe.settings.tmp_dir / f"vo_clip{new_clip.id}_{lang}.mp3"
         vo_path, vo_words, vo_dur = synthesize_voiceover(
             text=localized.narration_script,
@@ -346,9 +363,10 @@ def localize(
         voiceover_duration_sec=vo_dur,
     )
     pipe.db.update_clip_status(new_clip.id, ClipStatus.PENDING_REVIEW, output_path=str(out_path))
-    console.print(f"[green]Created localized ({lang}) Clip #{new_clip.id}[/green] -> {out_path}")
+    console.print(
+        f"[green]Created localized ({lang}, {localized.style.value}) Clip #{new_clip.id}[/green] -> {out_path}"
+    )
     console.print(f"[bold yellow]Title :[/bold yellow] {localized.title}")
-    console.print(f"[bold yellow]Script:[/bold yellow] {localized.narration_script}")
     console.print(f"[bold yellow]Desc  :[/bold yellow] {localized.description}")
     console.print(f"[bold yellow]Tags  :[/bold yellow] {' '.join(localized.hashtags)}")
 
