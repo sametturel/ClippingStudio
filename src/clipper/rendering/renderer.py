@@ -109,6 +109,7 @@ class ClipRenderer:
         end_sec: float,
         words: list[WordTimestamp] | None = None,
         hook_banner: str | None = None,
+        voiceover_path: Path | None = None,
     ) -> Path:
         """Render [start_sec, end_sec] from source_video_path into output_path with Quality Gate."""
         duration = max(0.5, end_sec - start_sec)
@@ -178,7 +179,38 @@ class ClipRenderer:
             else ["-c:v", "libx264", "-preset", "fast", "-crf", "20"]
         )
 
-        # 2. Hardware-accelerated FFmpeg encoder + frame-aligned audio trim
+        # 2. Hardware-accelerated FFmpeg encoder + frame-aligned audio (or ducked mix with voiceover)
+        if voiceover_path and Path(voiceover_path).exists():
+            audio_inputs = [
+                "-ss",
+                f"{start_sec:.3f}",
+                "-t",
+                f"{duration:.3f}",
+                "-i",
+                str(source_video_path),
+                "-i",
+                str(voiceover_path),
+                "-filter_complex",
+                "[1:a]volume=0.16[bg];[2:a]volume=1.18[vo];[bg][vo]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]",
+                "-map",
+                "0:v:0",
+                "-map",
+                "[aout]",
+            ]
+        else:
+            audio_inputs = [
+                "-ss",
+                f"{start_sec:.3f}",
+                "-t",
+                f"{duration:.3f}",
+                "-i",
+                str(source_video_path),
+                "-map",
+                "0:v:0",
+                "-map",
+                "1:a:0?",
+            ]
+
         encode_cmd = [
             "ffmpeg",
             "-y",
@@ -197,16 +229,7 @@ class ClipRenderer:
             f"{out_fps:.3f}",
             "-i",
             "pipe:0",
-            "-ss",
-            f"{start_sec:.3f}",
-            "-t",
-            f"{duration:.3f}",
-            "-i",
-            str(source_video_path),
-            "-map",
-            "0:v:0",
-            "-map",
-            "1:a:0?",
+            *audio_inputs,
             *encoder_args,
             "-pix_fmt",
             "yuv420p",

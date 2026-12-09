@@ -244,12 +244,19 @@ def clips(
 def localize(
     clip_id: int = typer.Option(..., "--clip", "-c", help="Existing clip ID to localize."),
     lang: str = typer.Option("tr", "--lang", "-l", help="Target language code (e.g. tr)."),
+    voiceover: bool = typer.Option(
+        True, "--voiceover/--no-voiceover", help="Synthesize neural narrator voiceover and duck original audio."
+    ),
+    voice: str | None = typer.Option(
+        None, "--voice", help="Optional edge-tts voice name (default: tr-TR-AhmetNeural)."
+    ),
 ) -> None:
-    """Translate a clip's hook banner, karaoke captions, description, and tags into another language and re-render."""
+    """Create a localized storytelling clip with optional neural voiceover + synced karaoke captions."""
     from pathlib import Path
 
     from clipper.intelligence.translator import localize_clip
     from clipper.models import ClipRecord, Transcript
+    from clipper.rendering.voiceover import synthesize_voiceover
 
     pipe = _get_pipeline()
     orig = pipe.db.get_clip(clip_id)
@@ -285,7 +292,7 @@ def localize(
             title=localized.title,
             description=localized.description,
             hashtags=localized.hashtags,
-            hook_reason=f"Localized ({lang}) from Clip #{orig.id}",
+            hook_reason=f"Localized ({lang}, voiceover={voiceover}) from Clip #{orig.id}",
             virality_score=orig.virality_score,
             compliance_passed=orig.compliance_passed,
             compliance_notes=orig.compliance_notes,
@@ -293,20 +300,37 @@ def localize(
         )
     )
     assert new_clip.id is not None
+
+    vo_path: Path | None = None
+    caption_words = localized.words
+    if voiceover and localized.narration_script:
+        vo_file = pipe.settings.tmp_dir / f"vo_clip{new_clip.id}_{lang}.mp3"
+        vo_path, vo_words = synthesize_voiceover(
+            text=localized.narration_script,
+            output_path=vo_file,
+            lang=lang,
+            voice=voice,
+            clip_start_offset=orig.start_sec,
+        )
+        if vo_words:
+            caption_words = vo_words
+
     out_path = pipe.settings.renders_dir / f"camp{orig.campaign_id}_clip{new_clip.id}_{lang}.mp4"
     pipe.renderer.render_clip(
         source_video_path=Path(source.local_video_path),
         output_path=out_path,
         start_sec=orig.start_sec,
         end_sec=orig.end_sec,
-        words=localized.words,
+        words=caption_words,
         hook_banner=localized.title,
+        voiceover_path=vo_path,
     )
     pipe.db.update_clip_status(new_clip.id, ClipStatus.PENDING_REVIEW, output_path=str(out_path))
     console.print(f"[green]Created localized ({lang}) Clip #{new_clip.id}[/green] -> {out_path}")
-    console.print(f"[bold yellow]Title:[/bold yellow] {localized.title}")
-    console.print(f"[bold yellow]Desc :[/bold yellow] {localized.description}")
-    console.print(f"[bold yellow]Tags :[/bold yellow] {' '.join(localized.hashtags)}")
+    console.print(f"[bold yellow]Title :[/bold yellow] {localized.title}")
+    console.print(f"[bold yellow]Script:[/bold yellow] {localized.narration_script}")
+    console.print(f"[bold yellow]Desc  :[/bold yellow] {localized.description}")
+    console.print(f"[bold yellow]Tags  :[/bold yellow] {' '.join(localized.hashtags)}")
 
 
 @app.command()

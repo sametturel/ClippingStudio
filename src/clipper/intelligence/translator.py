@@ -132,7 +132,17 @@ STRICT RULES FOR {lang_name} STORYTELLING:
     raw_beats = data.get("beats") or []
     if isinstance(raw_beats, str):
         raw_beats = [s.strip() for s in re.split(r"(?<=[.!?])\s+", raw_beats) if s.strip()]
-    beats = [str(b).strip() for b in raw_beats if str(b).strip()]
+    # Deduplicate repetitive LLM sentences while preserving order (max 4 crisp beats)
+    beats: list[str] = []
+    seen_norm: set[str] = set()
+    for b in raw_beats:
+        cleaned_b = str(b).strip()
+        norm_b = re.sub(r"\W+", "", cleaned_b.lower())
+        if cleaned_b and norm_b not in seen_norm:
+            seen_norm.add(norm_b)
+            beats.append(cleaned_b)
+        if len(beats) >= 4:
+            break
 
     localized_words = _distribute_beats_over_clip(beats, start_sec, end_sec)
     narration_script = " ".join(beats)
