@@ -302,10 +302,11 @@ def localize(
     assert new_clip.id is not None
 
     vo_path: Path | None = None
+    vo_dur: float | None = None
     caption_words = localized.words
     if voiceover and localized.narration_script:
         vo_file = pipe.settings.tmp_dir / f"vo_clip{new_clip.id}_{lang}.mp3"
-        vo_path, vo_words = synthesize_voiceover(
+        vo_path, vo_words, vo_dur = synthesize_voiceover(
             text=localized.narration_script,
             output_path=vo_file,
             lang=lang,
@@ -324,6 +325,7 @@ def localize(
         words=caption_words,
         hook_banner=localized.title,
         voiceover_path=vo_path,
+        voiceover_duration_sec=vo_dur,
     )
     pipe.db.update_clip_status(new_clip.id, ClipStatus.PENDING_REVIEW, output_path=str(out_path))
     console.print(f"[green]Created localized ({lang}) Clip #{new_clip.id}[/green] -> {out_path}")

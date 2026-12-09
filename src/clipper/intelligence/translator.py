@@ -85,28 +85,23 @@ def localize_clip(
 ) -> LocalizedClipContent:
     """Create a natural native-language storytelling narrative (NOT literal streamer translation)."""
     spoken_context = _slice_transcript_text(words, start_sec, end_sec)[:1500]
-    duration = max(5.0, end_sec - start_sec)
 
     lang_name = "Turkish" if target_lang.lower() == "tr" else target_lang
-    prompt = f"""You are a top {lang_name} viral TikTok & YouTube Shorts storyteller (like major Turkish gaming/facts narrator channels).
-DO NOT translate the streamer's chaotic spoken chatter word-for-word!
-Instead, understand what is happening in the scene below and write a gripping, natural {lang_name} NARRATOR STORY explaining the moment to viewers.
+    prompt = f"""You are a top {lang_name} viral TikTok & YouTube Shorts editor.
+DO NOT narrate the whole video! Viewers hate long narrations.
+Write ONLY ONE short, punchy 3-4 second {lang_name} INTRO HOOK sentence (8 to 13 words MAX) that sets up the scene so the rest of the video plays with its own original sound!
 
 SCENE CONTEXT:
 - Original clip title: {title}
 - Original clip summary: {description}
-- Clip duration: {duration:.1f} seconds
-- Raw streamer dialogue (for context ONLY, do NOT literally translate): {spoken_context}
+- Raw dialogue (context only): {spoken_context[:600]}
 
-STRICT RULES FOR {lang_name} STORYTELLING:
-1. "title": Punchy 3-5 word {lang_name} top-of-screen hook banner (e.g. "POLİSTEN KAÇMAYA ÇALIŞTI!", "GTA 6'DA İNANILMAZ AN!").
-2. "beats": List of 4 to 6 short, natural {lang_name} narrator sentences (5-9 words each) that tell the story from start to finish:
-   - Beat 1 MUST hook immediately with natural Turkish storytelling (e.g. "Bu videoda oyuncu GTA 6'da..." or "GTA 6'da bunu deneyince olanlara bakın...").
-   - Middle beats build tension describing what happens in the scene.
-   - Final beat ends with a punchy payoff or viewer question ("Peki sizce kurtulabilecek mi?").
+STRICT RULES:
+1. "title": Punchy 3-5 word {lang_name} top-of-screen hook banner (e.g. "POLİSTEN KAÇMAYA ÇALIŞTI!").
+2. "intro_hook": EXACTLY ONE natural, spoken {lang_name} sentence (8 to 13 words max, ~3-4 seconds when spoken) that hooks the viewer into watching the clip (e.g. "GTA 6'da polise çarpıp kaçmaya çalışınca işler bir anda karıştı!").
 3. "description": 2 short {lang_name} lines for TikTok/YouTube caption with a comment-bait question.
 4. "hashtags": 8 high-discovery tags mixing {lang_name} (#keşfet, #oyun, #gta6, #shorts, #viral) and game/topic tags.
-5. Return ONLY valid UTF-8 JSON with exact keys: "title", "beats", "description", "hashtags".
+5. Return ONLY valid UTF-8 JSON with exact keys: "title", "intro_hook", "description", "hashtags".
 """
 
     url = f"{settings.ollama_base_url.rstrip('/')}/api/chat"
@@ -114,11 +109,11 @@ STRICT RULES FOR {lang_name} STORYTELLING:
         "model": settings.ollama_model,
         "stream": False,
         "format": "json",
-        "options": {"temperature": 0.35},
+        "options": {"temperature": 0.3},
         "messages": [
             {
                 "role": "system",
-                "content": "You are a native Turkish viral video narrator. Return ONLY valid UTF-8 JSON.",
+                "content": "You are a native Turkish viral short-form hook writer. Return ONLY valid UTF-8 JSON.",
             },
             {"role": "user", "content": prompt},
         ],
@@ -129,23 +124,15 @@ STRICT RULES FOR {lang_name} STORYTELLING:
         content = resp.json()["message"]["content"]
 
     data = _extract_json(content)
-    raw_beats = data.get("beats") or []
-    if isinstance(raw_beats, str):
-        raw_beats = [s.strip() for s in re.split(r"(?<=[.!?])\s+", raw_beats) if s.strip()]
-    # Deduplicate repetitive LLM sentences while preserving order (max 4 crisp beats)
-    beats: list[str] = []
-    seen_norm: set[str] = set()
-    for b in raw_beats:
-        cleaned_b = str(b).strip()
-        norm_b = re.sub(r"\W+", "", cleaned_b.lower())
-        if cleaned_b and norm_b not in seen_norm:
-            seen_norm.add(norm_b)
-            beats.append(cleaned_b)
-        if len(beats) >= 4:
-            break
-
-    localized_words = _distribute_beats_over_clip(beats, start_sec, end_sec)
-    narration_script = " ".join(beats)
+    intro_hook = str(data.get("intro_hook") or "").strip()
+    if not intro_hook:
+        intro_hook = str(data.get("title") or title).strip()
+    # Hard cap to 15 words so intro narration always finishes in ~3-4.5 seconds
+    intro_words = intro_hook.split()[:15]
+    narration_script = " ".join(intro_words)
+    localized_words = _distribute_beats_over_clip(
+        [narration_script], start_sec, min(end_sec, start_sec + 4.2)
+    )
 
     raw_desc = data.get("description") or description
     if isinstance(raw_desc, list):

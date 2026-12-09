@@ -110,6 +110,7 @@ class ClipRenderer:
         words: list[WordTimestamp] | None = None,
         hook_banner: str | None = None,
         voiceover_path: Path | None = None,
+        voiceover_duration_sec: float | None = None,
     ) -> Path:
         """Render [start_sec, end_sec] from source_video_path into output_path with Quality Gate."""
         duration = max(0.5, end_sec - start_sec)
@@ -179,8 +180,9 @@ class ClipRenderer:
             else ["-c:v", "libx264", "-preset", "fast", "-crf", "20"]
         )
 
-        # 2. Hardware-accelerated FFmpeg encoder + frame-aligned audio (or ducked mix with voiceover)
+        # 2. Hardware-accelerated FFmpeg encoder + dynamic timeline audio ducking for intro voiceover
         if voiceover_path and Path(voiceover_path).exists():
+            duck_until = round((voiceover_duration_sec or 4.5) + 0.25, 2)
             audio_inputs = [
                 "-ss",
                 f"{start_sec:.3f}",
@@ -191,7 +193,11 @@ class ClipRenderer:
                 "-i",
                 str(voiceover_path),
                 "-filter_complex",
-                "[1:a]volume=0.16[bg];[2:a]volume=1.18[vo];[bg][vo]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]",
+                (
+                    f"[1:a]volume='if(lt(t,{duck_until}),0.16,min(1.0,0.16+(t-{duck_until})*1.6))':eval=frame[bg];"
+                    "[2:a]volume=1.18[vo];"
+                    "[bg][vo]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]"
+                ),
                 "-map",
                 "0:v:0",
                 "-map",
