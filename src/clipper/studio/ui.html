@@ -107,6 +107,7 @@
         <div class="flex items-center gap-3 min-w-0">
           <button class="sh-btn lg:hidden !px-2" onclick="toggleMobileSidebar(true)">Menü</button>
           <span id="activeContext" class="text-sm font-semibold truncate">Tüm Hesaplar</span>
+          <button id="activeAccEditBtn" class="sh-btn !h-7 !px-2 hidden" onclick="openAccountModal(state.accountId)">Ayarlar</button>
         </div>
 
         <nav class="flex items-center gap-1 overflow-x-auto" id="mainTabs">
@@ -171,6 +172,95 @@
               </table>
             </div>
           </div>
+        </section>
+
+        <!-- TAB: ACCOUNT DETAIL / EDIT PAGE -->
+        <section id="tab-account-edit" class="hidden space-y-6">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-3">
+              <button type="button" class="sh-btn" onclick="switchTab('accounts')">&larr; Hesaplar</button>
+              <h2 id="accPageTitle" class="text-sm font-semibold">Hesap Ayarları</h2>
+            </div>
+            <div class="flex items-center gap-2">
+              <button type="button" id="accPageConnectBtn" class="sh-btn hidden" onclick="connectTikTok(document.getElementById('accId').value)">TikTok OAuth Bağla</button>
+              <button type="button" id="accPageDeleteBtn" class="sh-btn-danger hidden" onclick="deleteAccount(document.getElementById('accId').value)">Sil</button>
+            </div>
+          </div>
+
+          <form onsubmit="saveAccount(event)" class="space-y-6">
+            <input type="hidden" id="accId" />
+
+            <div class="sh-card p-5 space-y-4">
+              <h3 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Genel</h3>
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div><label class="sh-label">Hesap Adı</label><input id="accName" class="sh-input" required /></div>
+                <div><label class="sh-label">Handle</label><input id="accHandle" class="sh-input" placeholder="@" /></div>
+                <div>
+                  <label class="sh-label">Platform</label>
+                  <select id="accPlatform" class="sh-input">
+                    <option value="tiktok">TikTok</option>
+                    <option value="youtube">YouTube</option>
+                    <option value="instagram">Instagram</option>
+                  </select>
+                </div>
+                <div><label class="sh-label">Kategori</label><input id="accCategory" class="sh-input" value="gaming" /></div>
+                <div>
+                  <label class="sh-label">Dil</label>
+                  <select id="accLanguage" class="sh-input"><option value="tr">tr</option><option value="en">en</option></select>
+                </div>
+                <div>
+                  <label class="sh-label">Konsept</label>
+                  <select id="accStyle" class="sh-input">
+                    <option value="auto">auto</option>
+                    <option value="action_gaming">action_gaming</option>
+                    <option value="educational_talk">educational_talk</option>
+                    <option value="music_edit">music_edit</option>
+                  </select>
+                </div>
+                <div><label class="sh-label">Günlük Limit</label><input id="accLimit" type="number" min="1" max="100" value="4" class="sh-input" /></div>
+                <div>
+                  <label class="sh-label">Yayın Modu</label>
+                  <select id="accMode" class="sh-input">
+                    <option value="inbox">inbox (TikTok Taslak)</option>
+                    <option value="direct">direct (TikTok Direct)</option>
+                    <option value="private">private (YouTube Gizli)</option>
+                    <option value="unlisted">unlisted (YouTube Liste Dışı)</option>
+                    <option value="public">public (YouTube Açık)</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="sh-label">Durum</label>
+                  <select id="accActive" class="sh-input"><option value="true">Aktif</option><option value="false">Durduruldu</option></select>
+                </div>
+                <div class="sm:col-span-2 lg:col-span-3">
+                  <label class="sh-label">Notlar</label>
+                  <textarea id="accNotes" class="sh-textarea"></textarea>
+                </div>
+              </div>
+            </div>
+
+            <div class="sh-card p-5 space-y-4">
+              <div class="flex items-center justify-between">
+                <h3 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">API &amp; Anahtarlar</h3>
+                <span id="accTokenStatus" class="sh-badge">Token: -</span>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div><label class="sh-label">Client Key</label><input id="accClientKey" class="sh-input" /></div>
+                <div><label class="sh-label">Client Secret</label><input id="accClientSecret" type="password" class="sh-input" placeholder="Değiştirmek için yeni değer girin" /></div>
+                <div><label class="sh-label">Public Key</label><input id="accPublicKey" class="sh-input" /></div>
+                <div><label class="sh-label">API Key</label><input id="accApiKey" type="password" class="sh-input" placeholder="Değiştirmek için yeni değer girin" /></div>
+                <div><label class="sh-label">Scopes</label><input id="accScopes" class="sh-input" value="user.info.basic,video.upload" /></div>
+                <div><label class="sh-label">Redirect URI</label><input id="accRedirect" class="sh-input" value="https://sametturel.github.io/ClippingStudio/callback.html" /></div>
+                <div><label class="sh-label">Token Dosya Yolu</label><input id="accTokenPath" class="sh-input" placeholder="./secrets/tiktok_acc_token.json" /></div>
+                <div><label class="sh-label">YouTube Client Secrets Yolu</label><input id="accSecretsPath" class="sh-input" placeholder="./secrets/client_secrets.json" /></div>
+              </div>
+            </div>
+
+            <div class="flex justify-end gap-2">
+              <button type="button" class="sh-btn" onclick="switchTab('accounts')">Vazgeç</button>
+              <button type="submit" class="sh-btn-primary">Değişiklikleri Kaydet</button>
+            </div>
+          </form>
         </section>
 
         <!-- TAB: LIBRARY & SOURCES -->
@@ -267,64 +357,6 @@
       </main>
     </div>
   </div>
-
-  <!-- MODAL: ACCOUNT CRUD -->
-  <dialog id="accountModal">
-    <form method="dialog" onsubmit="saveAccount(event)" class="space-y-4">
-      <div class="flex items-center justify-between">
-        <h3 id="accModalTitle" class="text-sm font-semibold">Hesap</h3>
-        <button type="button" class="sh-btn-ghost" onclick="document.getElementById('accountModal').close()">Kapat</button>
-      </div>
-      <input type="hidden" id="accId" />
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div><label class="sh-label">Ad</label><input id="accName" class="sh-input" required /></div>
-        <div><label class="sh-label">Handle</label><input id="accHandle" class="sh-input" placeholder="@" /></div>
-        <div>
-          <label class="sh-label">Platform</label>
-          <select id="accPlatform" class="sh-input">
-            <option value="tiktok">TikTok</option>
-            <option value="youtube">YouTube</option>
-            <option value="instagram">Instagram</option>
-          </select>
-        </div>
-        <div><label class="sh-label">Kategori</label><input id="accCategory" class="sh-input" value="gaming" /></div>
-        <div>
-          <label class="sh-label">Dil</label>
-          <select id="accLanguage" class="sh-input"><option value="tr">tr</option><option value="en">en</option></select>
-        </div>
-        <div>
-          <label class="sh-label">Konsept</label>
-          <select id="accStyle" class="sh-input">
-            <option value="auto">auto</option>
-            <option value="action_gaming">action_gaming</option>
-            <option value="educational_talk">educational_talk</option>
-            <option value="music_edit">music_edit</option>
-          </select>
-        </div>
-        <div><label class="sh-label">Günlük Limit</label><input id="accLimit" type="number" min="1" max="100" value="4" class="sh-input" /></div>
-        <div>
-          <label class="sh-label">Mod</label>
-          <select id="accMode" class="sh-input">
-            <option value="inbox">inbox (TikTok)</option>
-            <option value="direct">direct (TikTok)</option>
-            <option value="private">private (YT)</option>
-            <option value="unlisted">unlisted (YT)</option>
-            <option value="public">public (YT)</option>
-          </select>
-        </div>
-        <div><label class="sh-label">Client Key</label><input id="accClientKey" class="sh-input" /></div>
-        <div><label class="sh-label">Client Secret</label><input id="accClientSecret" type="password" class="sh-input" placeholder="••••••" /></div>
-        <div><label class="sh-label">Public Key</label><input id="accPublicKey" class="sh-input" /></div>
-        <div><label class="sh-label">API Key</label><input id="accApiKey" type="password" class="sh-input" placeholder="••••••" /></div>
-        <div><label class="sh-label">Redirect URI</label><input id="accRedirect" class="sh-input" value="https://sametturel.github.io/ClippingStudio/callback.html" /></div>
-        <div><label class="sh-label">Token Yolu</label><input id="accTokenPath" class="sh-input" /></div>
-      </div>
-      <div class="flex justify-end gap-2 pt-2 border-t border-zinc-800">
-        <button type="button" class="sh-btn" onclick="document.getElementById('accountModal').close()">İptal</button>
-        <button type="submit" class="sh-btn-primary">Kaydet</button>
-      </div>
-    </form>
-  </dialog>
 
   <!-- MODAL: SOURCE -->
   <dialog id="sourceModal">
@@ -428,7 +460,7 @@
         b.classList.toggle('!text-zinc-50', active);
         b.classList.toggle('!bg-zinc-900', active);
       });
-      ['overview', 'accounts', 'library', 'calendar', 'posts'].forEach(t => {
+      ['overview', 'accounts', 'account-edit', 'library', 'calendar', 'posts'].forEach(t => {
         document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tab);
       });
       renderActiveTab();
@@ -491,6 +523,7 @@
 
       const sel = accounts.find(a => a.id === state.accountId);
       document.getElementById('activeContext').textContent = sel ? sel.name : 'Tüm Hesaplar';
+      document.getElementById('activeAccEditBtn').classList.toggle('hidden', !sel);
 
       renderSidebar();
       renderOverview(overview);
@@ -664,11 +697,14 @@
     }
 
     async function openAccountModal(id = '') {
-      const dlg = document.getElementById('accountModal');
       document.getElementById('accId').value = id;
+      const delBtn = document.getElementById('accPageDeleteBtn');
+      const connBtn = document.getElementById('accPageConnectBtn');
+      const tokBadge = document.getElementById('accTokenStatus');
+
       if (id) {
         const a = await api(`/api/accounts/${id}`);
-        document.getElementById('accModalTitle').textContent = a.name;
+        document.getElementById('accPageTitle').textContent = a.name;
         document.getElementById('accName').value = a.name;
         document.getElementById('accHandle').value = a.handle || '';
         document.getElementById('accPlatform').value = a.platform;
@@ -676,18 +712,31 @@
         document.getElementById('accLanguage').value = a.language;
         document.getElementById('accStyle').value = a.content_style;
         document.getElementById('accLimit').value = a.daily_limit;
+        document.getElementById('accActive').value = String(a.active);
+        document.getElementById('accNotes').value = a.notes || '';
         document.getElementById('accMode').value = a.platform === 'tiktok' ? a.credentials.mode : a.credentials.privacy;
         document.getElementById('accClientKey').value = a.credentials.client_key || '';
         document.getElementById('accClientSecret').value = '';
         document.getElementById('accPublicKey').value = a.credentials.public_key || '';
         document.getElementById('accApiKey').value = '';
+        document.getElementById('accScopes').value = a.credentials.scopes || 'user.info.basic,video.upload';
         document.getElementById('accRedirect').value = a.credentials.redirect_uri || '';
         document.getElementById('accTokenPath').value = a.credentials.token_path || '';
+        document.getElementById('accSecretsPath').value = a.credentials.client_secrets_path || '';
+        delBtn.classList.remove('hidden');
+        connBtn.classList.toggle('hidden', a.platform !== 'tiktok');
+        tokBadge.textContent = a.token_connected ? 'Token: Bağlı' : 'Token: Bağlı Değil';
       } else {
-        document.getElementById('accModalTitle').textContent = 'Yeni Hesap';
-        ['accName','accHandle','accClientKey','accClientSecret','accPublicKey','accApiKey','accTokenPath'].forEach(k => document.getElementById(k).value = '');
+        document.getElementById('accPageTitle').textContent = 'Yeni Hesap';
+        ['accName','accHandle','accNotes','accClientKey','accClientSecret','accPublicKey','accApiKey','accTokenPath','accSecretsPath'].forEach(k => document.getElementById(k).value = '');
+        document.getElementById('accActive').value = 'true';
+        document.getElementById('accScopes').value = 'user.info.basic,video.upload';
+        delBtn.classList.add('hidden');
+        connBtn.classList.add('hidden');
+        tokBadge.textContent = 'Token: Yeni';
       }
-      dlg.showModal();
+      toggleMobileSidebar(false);
+      switchTab('account-edit');
     }
 
     async function saveAccount(e) {
@@ -703,20 +752,24 @@
         language: document.getElementById('accLanguage').value,
         content_style: document.getElementById('accStyle').value,
         daily_limit: Number(document.getElementById('accLimit').value || 4),
+        active: document.getElementById('accActive').value === 'true',
+        notes: document.getElementById('accNotes').value,
         credentials: {
           client_key: document.getElementById('accClientKey').value,
           client_secret: document.getElementById('accClientSecret').value,
           public_key: document.getElementById('accPublicKey').value,
           api_key: document.getElementById('accApiKey').value,
+          scopes: document.getElementById('accScopes').value,
           redirect_uri: document.getElementById('accRedirect').value,
           token_path: document.getElementById('accTokenPath').value,
+          client_secrets_path: document.getElementById('accSecretsPath').value,
           mode: platform === 'tiktok' ? modeVal : 'inbox',
           privacy: platform === 'youtube' ? modeVal : 'private',
         }
       };
       await api(id ? `/api/accounts/${id}` : '/api/accounts', { method: id ? 'PUT' : 'POST', body: JSON.stringify(payload) });
-      document.getElementById('accountModal').close();
       toast('Kaydedildi');
+      switchTab('accounts');
       refreshAll();
     }
 
