@@ -115,18 +115,78 @@ class SourceDownloader:
             audio_path=target_audio,
         )
 
-    def _download_remote(self, url: str, target_video: Path) -> str:
-        if target_video.exists() and target_video.stat().st_size > 0:
-            return target_video.stem
+    @staticmethod
+    def _is_intact(video_path: Path) -> bool:
+        """Reject truncated/corrupt downloads: video stream must span the container duration."""
+        if not video_path.exists() or video_path.stat().st_size == 0:
+            return False
+        cmd = [
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration:stream=codec_type,duration",
+            "-of",
+            "json",
+            str(video_path),
+        ]
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        if result.returncode != 0:
+            return False
+        data = json.loads(result.stdout or "{}")
+        container = float(data.get("format", {}).get("duration") or 0.0)
+        video = next(
+            (s for s in data.get("streams", []) if s.get("codec_type") == "video"), None
+        )
+        if container <= 0 or video is None:
+            return False
+        video_duration = float(video.get("duration") or container)
+        return video_duration >= container * 0.97
 
+    def _purge(self, target_video: Path) -> None:
+        for leftover in self.sources_dir.glob(f"{target_video.stem}.*"):
+            if leftover.suffix != ".wav":
+                leftover.unlink(missing_ok=True)
+        target_video.with_suffix(".wav").unlink(missing_ok=True)
+
+    def _download_remote(self, url: str, target_video: Path) -> str:
+        if self._is_intact(target_video):
+            return target_video.stem
+        self._purge(target_video)
+
+        last_error: Exception | None = None
+        for max_height in (1080, 1080, 720):
+            try:
+                title = self._run_ytdlp(url, target_video, max_height)
+            except yt_dlp.utils.DownloadError as exc:  # transient 403 / connection resets
+                last_error = exc
+                self._purge(target_video)
+                continue
+            if self._is_intact(target_video):
+                return title
+            self._purge(target_video)
+        raise RuntimeError(f"Download failed or produced a corrupt file: {url}") from last_error
+
+    def _run_ytdlp(self, url: str, target_video: Path, max_height: int = 1080) -> str:
         outtmpl = str(target_video.with_suffix(".%(ext)s"))
         ydl_opts = {
-            "format": "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080][ext=mp4]/best",
+            # Prefer H.264 (hardware decode, robust seeking); fall back to any mp4.
+            "format": (
+                f"bestvideo[height<={max_height}][vcodec^=avc1]+bestaudio[ext=m4a]/"
+                f"bestvideo[height<={max_height}][ext=mp4]+bestaudio[ext=m4a]/"
+                f"best[height<={max_height}][ext=mp4]/best"
+            ),
             "merge_output_format": "mp4",
             "outtmpl": outtmpl,
             "quiet": True,
             "no_warnings": True,
             "noplaylist": True,
+            "retries": 10,
+            "fragment_retries": 10,
+            "file_access_retries": 5,
+            "continuedl": False,
+            "http_chunk_size": 10 * 1024 * 1024,
+            "noprogress": True,
         }
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(url, download=True)
