@@ -1,399 +1,387 @@
 <!doctype html>
-<html lang="tr">
+<html lang="tr" class="dark">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>ClipperStudio — Çoklu Hesap & Yayın Kontrol Paneli</title>
-  <style>
-    :root {
-      color-scheme: dark;
-      --bg: #090c12;
-      --surface: #111622;
-      --surface-2: #171e2e;
-      --border: #232c40;
-      --text: #edf1f7;
-      --muted: #8b96ad;
-      --accent: #f59e0b;
-      --accent-ink: #0b0e14;
-      --ok: #10b981;
-      --danger: #ef4444;
-      --blue: #3b82f6;
-      --radius: 12px;
+  <title>ClipperStudio</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <style type="text/tailwindcss">
+    @theme {
+      --color-background: #09090b;
+      --color-foreground: #fafafa;
+      --color-card: #09090b;
+      --color-muted: #18181b;
+      --color-muted-foreground: #a1a1aa;
+      --color-border: #27272a;
+      --color-input: #27272a;
+      --color-primary: #fafafa;
+      --color-primary-foreground: #09090b;
+      --color-secondary: #27272a;
+      --color-secondary-foreground: #fafafa;
+      --color-destructive: #7f1d1d;
     }
-    * { box-sizing: border-box; }
     body {
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      display: grid;
-      grid-template-columns: 272px 1fr;
-      min-height: 100vh;
+      background: #09090b;
+      color: #fafafa;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+      -webkit-font-smoothing: antialiased;
     }
-    /* Sidebar */
-    aside {
-      background: var(--surface);
-      border-right: 1px solid var(--border);
-      padding: 18px 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-      position: sticky;
-      top: 0;
-      height: 100vh;
-      overflow-y: auto;
+    .sh-btn {
+      @apply inline-flex items-center justify-center rounded-md text-xs font-medium h-8 px-3 transition-colors border border-zinc-800 bg-zinc-950 text-zinc-100 hover:bg-zinc-900 cursor-pointer whitespace-nowrap;
     }
-    .brand { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px; }
-    .brand h1 { margin: 0; font-size: 16px; letter-spacing: -0.02em; display: flex; align-items: center; gap: 8px; }
-    .brand-dot { width: 10px; height: 10px; border-radius: 3px; background: var(--accent); display: inline-block; }
-    .sched-pill {
-      font-size: 11px; font-weight: 700; padding: 4px 9px; border-radius: 999px;
-      border: 1px solid var(--border); cursor: pointer; background: var(--surface-2); color: var(--muted);
+    .sh-btn-primary {
+      @apply inline-flex items-center justify-center rounded-md text-xs font-medium h-8 px-3 transition-colors bg-zinc-50 text-zinc-950 hover:bg-zinc-200 cursor-pointer whitespace-nowrap;
     }
-    .sched-pill.on { border-color: rgba(16,185,129,.45); color: #34d399; background: rgba(16,185,129,.1); }
-    .filter-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-    .chip {
-      font-size: 11px; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--border);
-      background: transparent; color: var(--muted); cursor: pointer; font-weight: 600;
+    .sh-btn-ghost {
+      @apply inline-flex items-center justify-center rounded-md text-xs font-medium h-8 px-2.5 transition-colors text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900 cursor-pointer whitespace-nowrap;
     }
-    .chip.active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-    select, input, textarea {
-      width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border);
-      border-radius: 8px; padding: 8px 10px; font-size: 13px; font-family: inherit;
+    .sh-btn-danger {
+      @apply inline-flex items-center justify-center rounded-md text-xs font-medium h-8 px-2.5 transition-colors text-red-400 hover:bg-red-950/60 hover:text-red-300 cursor-pointer whitespace-nowrap;
     }
-    textarea { min-height: 70px; resize: vertical; }
-    label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
-    .acc-list { display: flex; flex-direction: column; gap: 6px; flex: 1; }
-    .acc-item {
-      padding: 10px 11px; border-radius: 10px; border: 1px solid transparent;
-      background: transparent; cursor: pointer; text-align: left; color: var(--text);
-      transition: background .12s, border-color .12s;
+    .sh-input {
+      @apply w-full h-9 rounded-md border border-zinc-800 bg-zinc-950 px-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-zinc-500;
     }
-    .acc-item:hover { background: var(--surface-2); }
-    .acc-item.active { background: var(--surface-2); border-color: var(--accent); }
-    .acc-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
-    .acc-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .acc-sub { font-size: 11px; color: var(--muted); margin-top: 3px; display: flex; justify-content: space-between; }
-    .badge {
-      display: inline-block; font-size: 10px; font-weight: 700; text-transform: uppercase;
-      padding: 2px 7px; border-radius: 999px; letter-spacing: .03em;
+    .sh-textarea {
+      @apply w-full rounded-md border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-zinc-500 min-h-[72px];
     }
-    .b-tiktok { background: rgba(244,63,94,.16); color: #fb7185; }
-    .b-youtube { background: rgba(239,68,68,.18); color: #f87171; }
-    .b-instagram { background: rgba(217,70,239,.18); color: #e879f9; }
-    .b-cat { background: rgba(245,158,11,.14); color: #fbbf24; }
-    .b-draft { background: rgba(139,150,173,.16); color: #cbd5e1; }
-    .b-scheduled { background: rgba(59,130,246,.18); color: #60a5fa; }
-    .b-published { background: rgba(16,185,129,.18); color: #34d399; }
-    .b-failed { background: rgba(239,68,68,.2); color: #f87171; }
-
-    /* Main Workspace */
-    main { padding: 22px 28px; display: flex; flex-direction: column; gap: 18px; min-width: 0; }
-    .topbar {
-      display: flex; justify-content: space-between; align-items: center; gap: 12px;
-      border-bottom: 1px solid var(--border); padding-bottom: 14px; flex-wrap: wrap;
+    .sh-label {
+      @apply block text-xs font-medium text-zinc-400 mb-1.5;
     }
-    .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
-    .tab {
-      background: transparent; border: 1px solid var(--border); color: var(--muted);
-      padding: 7px 14px; border-radius: 9px; font-size: 13px; font-weight: 600; cursor: pointer;
+    .sh-card {
+      @apply rounded-lg border border-zinc-800 bg-zinc-950;
     }
-    .tab.active { background: var(--surface-2); color: var(--text); border-color: var(--accent); }
-    .btn {
-      background: var(--surface-2); border: 1px solid var(--border); color: var(--text);
-      padding: 8px 13px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;
+    .sh-badge {
+      @apply inline-flex items-center rounded-md border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[11px] font-medium text-zinc-300;
     }
-    .btn:hover { border-color: #3c4a6b; }
-    .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-    .btn.ok { background: rgba(16,185,129,.15); border-color: rgba(16,185,129,.45); color: #34d399; }
-    .btn.danger { background: rgba(239,68,68,.14); border-color: rgba(239,68,68,.4); color: #f87171; }
-
-    /* KPIs & Cards */
-    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 12px; }
-    .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; }
-    .kpi .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
-    .kpi .v { font-size: 26px; font-weight: 700; margin-top: 6px; letter-spacing: -0.02em; }
-    .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; }
-    .panel-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; gap: 10px; }
-    .panel-head h2 { margin: 0; font-size: 15px; }
-    .grid-2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
-    .card {
-      background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius);
-      padding: 14px; display: flex; flex-direction: column; gap: 10px;
-    }
-    .card-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .muted { color: var(--muted); font-size: 12px; }
-    .actions { display: flex; gap: 6px; flex-wrap: wrap; }
-    video.thumb { width: 100%; max-height: 260px; background: #000; border-radius: 8px; object-fit: contain; }
-
-    /* Calendar Grid */
-    .cal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
-    .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
-    .cal-dow { font-size: 11px; color: var(--muted); text-align: center; padding: 4px 0; font-weight: 700; }
-    .cal-day {
-      min-height: 92px; background: var(--bg); border: 1px solid var(--border);
-      border-radius: 8px; padding: 6px; display: flex; flex-direction: column; gap: 4px;
-    }
-    .cal-day.today { border-color: var(--accent); }
-    .cal-num { font-size: 11px; color: var(--muted); font-weight: 700; }
-    .cal-ev {
-      font-size: 10px; padding: 3px 5px; border-radius: 5px; background: rgba(59,130,246,.2);
-      color: #93c5fd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
-    }
-    .cal-ev.published { background: rgba(16,185,129,.2); color: #6ee7b7; }
-    .cal-ev.failed { background: rgba(239,68,68,.2); color: #fca5a5; }
-
-    /* Modal */
     dialog {
-      background: var(--surface); color: var(--text); border: 1px solid var(--border);
-      border-radius: 14px; padding: 20px; width: min(620px, 94vw);
+      background: #09090b;
+      color: #fafafa;
+      border: 1px solid #27272a;
+      border-radius: 0.75rem;
+      padding: 1.25rem;
+      width: min(560px, 94vw);
+      margin: auto;
     }
-    dialog::backdrop { background: rgba(0,0,0,.7); backdrop-filter: blur(3px); }
-    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-    .full { grid-column: 1 / -1; }
-    .toast {
-      position: fixed; bottom: 20px; right: 20px; background: var(--surface-2);
-      border: 1px solid var(--accent); color: var(--text); padding: 10px 16px;
-      border-radius: 10px; font-size: 13px; display: none; z-index: 99;
+    dialog::backdrop {
+      background: rgba(0, 0, 0, 0.75);
     }
-    .hidden { display: none !important; }
   </style>
 </head>
-<body>
-  <aside>
-    <div class="brand">
-      <h1><span class="brand-dot"></span> ClipperStudio</h1>
-      <button id="schedPill" class="sched-pill on" onclick="toggleScheduler()">Zamanlayıcı: Açık</button>
-    </div>
+<body class="min-h-screen bg-zinc-950 text-zinc-50">
+  <!-- Mobile backdrop -->
+  <div id="sidebarBackdrop" class="fixed inset-0 bg-black/70 z-30 hidden lg:hidden" onclick="toggleMobileSidebar(false)"></div>
 
-    <div>
-      <label>Platform Filtresi</label>
-      <div class="filter-chips" id="platformChips">
-        <button class="chip active" onclick="setPlatformFilter('')">Tümü</button>
-        <button class="chip" onclick="setPlatformFilter('tiktok')">TikTok</button>
-        <button class="chip" onclick="setPlatformFilter('youtube')">YouTube</button>
-        <button class="chip" onclick="setPlatformFilter('instagram')">Instagram</button>
+  <div class="flex min-h-screen">
+    <!-- SIDEBAR -->
+    <aside id="sidebar" class="fixed lg:sticky top-0 left-0 z-40 h-screen w-64 shrink-0 border-r border-zinc-800 bg-zinc-950 flex flex-col -translate-x-full lg:translate-x-0 transition-transform duration-150">
+      <div class="h-14 px-4 border-b border-zinc-800 flex items-center justify-between">
+        <span class="text-sm font-semibold tracking-tight">ClipperStudio</span>
+        <button id="schedToggle" onclick="toggleScheduler()" class="inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-1 rounded-md border border-zinc-800 hover:bg-zinc-900 cursor-pointer">
+          <span id="schedDot" class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+          <span id="schedLabel">Aktif</span>
+        </button>
       </div>
-    </div>
 
-    <div>
-      <label>Kategori Filtresi</label>
-      <select id="categoryFilter" onchange="setCategoryFilter(this.value)">
-        <option value="">Tüm Kategoriler</option>
-      </select>
-    </div>
-
-    <div class="acc-list" id="sidebarAccounts"></div>
-
-    <button class="btn primary" onclick="openAccountModal()">+ Yeni Hesap Ekle</button>
-  </aside>
-
-  <main>
-    <div class="topbar">
-      <div>
-        <div id="activeContextTitle" style="font-size:18px;font-weight:700;">Tüm Hesaplar</div>
-        <div id="schedulerSummary" class="muted">JSON Veri Deposu: data/studio/*.json</div>
+      <div class="p-3 border-b border-zinc-800 space-y-2.5">
+        <div class="grid grid-cols-4 gap-1 bg-zinc-900 p-0.5 rounded-md" id="platformChips">
+          <button class="pf-chip text-[11px] font-medium py-1 rounded bg-zinc-800 text-zinc-50 cursor-pointer" data-p="" onclick="setPlatformFilter('')">Tümü</button>
+          <button class="pf-chip text-[11px] font-medium py-1 rounded text-zinc-400 hover:text-zinc-200 cursor-pointer" data-p="tiktok" onclick="setPlatformFilter('tiktok')">TikTok</button>
+          <button class="pf-chip text-[11px] font-medium py-1 rounded text-zinc-400 hover:text-zinc-200 cursor-pointer" data-p="youtube" onclick="setPlatformFilter('youtube')">YT</button>
+          <button class="pf-chip text-[11px] font-medium py-1 rounded text-zinc-400 hover:text-zinc-200 cursor-pointer" data-p="instagram" onclick="setPlatformFilter('instagram')">IG</button>
+        </div>
+        <select id="categoryFilter" onchange="setCategoryFilter(this.value)" class="sh-input !h-8 !text-xs">
+          <option value="">Tüm Kategoriler</option>
+        </select>
       </div>
-      <div class="tabs">
-        <button class="tab active" data-tab="overview" onclick="switchTab('overview')">Genel Bakış</button>
-        <button class="tab" data-tab="accounts" onclick="switchTab('accounts')">Hesaplar (CRUD)</button>
-        <button class="tab" data-tab="library" onclick="switchTab('library')">Kaynaklar &amp; Klipler</button>
-        <button class="tab" data-tab="calendar" onclick="switchTab('calendar')">Takvim &amp; Zamanlayıcı</button>
-        <button class="tab" data-tab="posts" onclick="switchTab('posts')">Paylaşımlar</button>
-      </div>
-    </div>
 
-    <!-- TAB 1: OVERVIEW -->
-    <section id="tab-overview">
-      <div class="kpi-grid" id="kpiGrid"></div>
-      <div class="panel" style="margin-top:16px;">
-        <div class="panel-head">
-          <h2>Yaklaşan Zamanlanmış Paylaşımlar</h2>
-          <div class="actions">
-            <button class="btn ok" onclick="runSchedulerNow()">Zamanlayıcıyı Şimdi Çalıştır</button>
-            <button class="btn primary" onclick="openPostModal()">+ Yeni Paylaşım Planla</button>
+      <div id="sidebarAccounts" class="flex-1 overflow-y-auto p-2 space-y-0.5"></div>
+
+      <div class="p-3 border-t border-zinc-800">
+        <button class="sh-btn-primary w-full" onclick="openAccountModal()">+ Yeni Hesap</button>
+      </div>
+    </aside>
+
+    <!-- MAIN -->
+    <div class="flex-1 flex flex-col min-w-0">
+      <header class="sticky top-0 z-20 h-14 border-b border-zinc-800 bg-zinc-950/90 backdrop-blur px-4 lg:px-6 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <button class="sh-btn lg:hidden !px-2" onclick="toggleMobileSidebar(true)">Menü</button>
+          <span id="activeContext" class="text-sm font-semibold truncate">Tüm Hesaplar</span>
+        </div>
+
+        <nav class="flex items-center gap-1 overflow-x-auto" id="mainTabs">
+          <button class="nav-tab sh-btn-ghost !text-zinc-50 !bg-zinc-900" data-tab="overview" onclick="switchTab('overview')">Özet</button>
+          <button class="nav-tab sh-btn-ghost" data-tab="accounts" onclick="switchTab('accounts')">Hesaplar</button>
+          <button class="nav-tab sh-btn-ghost" data-tab="library" onclick="switchTab('library')">Klipler</button>
+          <button class="nav-tab sh-btn-ghost" data-tab="calendar" onclick="switchTab('calendar')">Takvim</button>
+          <button class="nav-tab sh-btn-ghost" data-tab="posts" onclick="switchTab('posts')">Paylaşımlar</button>
+        </nav>
+      </header>
+
+      <main class="flex-1 p-4 lg:p-6 max-w-6xl w-full mx-auto space-y-6">
+        <!-- TAB: OVERVIEW -->
+        <section id="tab-overview" class="space-y-6">
+          <div id="kpiGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3"></div>
+
+          <div class="sh-card">
+            <div class="px-4 py-3 border-b border-zinc-800 flex items-center justify-between gap-2">
+              <h2 class="text-sm font-semibold">Sıradaki Paylaşımlar</h2>
+              <div class="flex items-center gap-2">
+                <button class="sh-btn" onclick="runSchedulerNow()">Şimdi Tara</button>
+                <button class="sh-btn-primary" onclick="openPostModal()">+ Planla</button>
+              </div>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="border-b border-zinc-800 text-zinc-400">
+                  <tr>
+                    <th class="px-4 py-2.5 font-medium">Başlık</th>
+                    <th class="px-4 py-2.5 font-medium">Hesap</th>
+                    <th class="px-4 py-2.5 font-medium">Durum</th>
+                    <th class="px-4 py-2.5 font-medium">Zaman</th>
+                    <th class="px-4 py-2.5 font-medium text-right">İşlem</th>
+                  </tr>
+                </thead>
+                <tbody id="upcomingTable" class="divide-y divide-zinc-800/80"></tbody>
+              </table>
+            </div>
           </div>
-        </div>
-        <div id="upcomingList" class="grid-2"></div>
-      </div>
-    </section>
+        </section>
 
-    <!-- TAB 2: ACCOUNTS CRUD -->
-    <section id="tab-accounts" class="hidden">
-      <div class="panel">
-        <div class="panel-head">
-          <h2>Hesap Yönetimi (API / Secret / Public Key CRUD)</h2>
-          <button class="btn primary" onclick="openAccountModal()">+ Yeni Hesap</button>
-        </div>
-        <div id="accountsGrid" class="grid-2"></div>
-      </div>
-    </section>
-
-    <!-- TAB 3: SOURCES & LIBRARY -->
-    <section id="tab-library" class="hidden">
-      <div class="panel" style="margin-bottom:16px;">
-        <div class="panel-head">
-          <h2>Video Kaynakları (Kategori &amp; Hesap Eşleştirme)</h2>
-          <button class="btn primary" onclick="openSourceModal()">+ Yeni Video Kaynağı</button>
-        </div>
-        <div id="sourcesGrid" class="grid-2"></div>
-      </div>
-      <div class="panel">
-        <div class="panel-head">
-          <h2>Hazır Render Edilmiş Klip Kütüphanesi</h2>
-          <span class="muted">İzleyip tek tıkla istediğiniz hesaba ve saate atayın</span>
-        </div>
-        <div id="libraryGrid" class="grid-2"></div>
-      </div>
-    </section>
-
-    <!-- TAB 4: CALENDAR & RECURRING SCHEDULES -->
-    <section id="tab-calendar" class="hidden">
-      <div class="panel" style="margin-bottom:16px;">
-        <div class="cal-head">
-          <h2 id="calMonthLabel" style="margin:0;font-size:15px;">Takvim</h2>
-          <div class="actions">
-            <button class="btn" onclick="shiftMonth(-1)">&larr; Önceki</button>
-            <button class="btn" onclick="shiftMonth(1)">Sonraki &rarr;</button>
-            <button class="btn primary" onclick="openPostModal()">+ Paylaşım Planla</button>
+        <!-- TAB: ACCOUNTS CRUD -->
+        <section id="tab-accounts" class="hidden space-y-4">
+          <div class="sh-card">
+            <div class="px-4 py-3 border-b border-zinc-800 flex items-center justify-between">
+              <h2 class="text-sm font-semibold">Hesaplar</h2>
+              <button class="sh-btn-primary" onclick="openAccountModal()">+ Yeni Hesap</button>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="border-b border-zinc-800 text-zinc-400">
+                  <tr>
+                    <th class="px-4 py-2.5 font-medium">Hesap</th>
+                    <th class="px-4 py-2.5 font-medium">Platform</th>
+                    <th class="px-4 py-2.5 font-medium">Kategori</th>
+                    <th class="px-4 py-2.5 font-medium">Kota</th>
+                    <th class="px-4 py-2.5 font-medium">Token</th>
+                    <th class="px-4 py-2.5 font-medium text-right">İşlem</th>
+                  </tr>
+                </thead>
+                <tbody id="accountsTable" class="divide-y divide-zinc-800/80"></tbody>
+              </table>
+            </div>
           </div>
-        </div>
-        <div class="cal-grid" id="calendarGrid"></div>
-      </div>
+        </section>
 
-      <div class="panel">
-        <div class="panel-head">
-          <h2>Periyodik Otomatik Yayın Kuralları (Scheduler)</h2>
-          <button class="btn primary" onclick="openScheduleModal()">+ Periyodik Kural Ekle</button>
-        </div>
-        <div id="schedulesGrid" class="grid-2"></div>
-      </div>
-    </section>
+        <!-- TAB: LIBRARY & SOURCES -->
+        <section id="tab-library" class="hidden space-y-6">
+          <div class="sh-card">
+            <div class="px-4 py-3 border-b border-zinc-800 flex items-center justify-between">
+              <h2 class="text-sm font-semibold">Video Kaynakları</h2>
+              <button class="sh-btn-primary" onclick="openSourceModal()">+ Kaynak</button>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="border-b border-zinc-800 text-zinc-400">
+                  <tr>
+                    <th class="px-4 py-2.5 font-medium">Başlık</th>
+                    <th class="px-4 py-2.5 font-medium">Kategori</th>
+                    <th class="px-4 py-2.5 font-medium">URL</th>
+                    <th class="px-4 py-2.5 font-medium text-right">İşlem</th>
+                  </tr>
+                </thead>
+                <tbody id="sourcesTable" class="divide-y divide-zinc-800/80"></tbody>
+              </table>
+            </div>
+          </div>
 
-    <!-- TAB 5: POSTS -->
-    <section id="tab-posts" class="hidden">
-      <div class="panel">
-        <div class="panel-head">
-          <h2>Tüm Paylaşımlar &amp; Taslaklar</h2>
-          <button class="btn primary" onclick="openPostModal()">+ Yeni Paylaşım</button>
-        </div>
-        <div id="postsGrid" class="grid-2"></div>
-      </div>
-    </section>
-  </main>
+          <div class="space-y-3">
+            <div class="flex items-center justify-between">
+              <h2 class="text-sm font-semibold">Hazır Klipler</h2>
+            </div>
+            <div id="libraryGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+          </div>
+        </section>
+
+        <!-- TAB: CALENDAR & SCHEDULER -->
+        <section id="tab-calendar" class="hidden space-y-6">
+          <div class="sh-card p-4">
+            <div class="flex items-center justify-between mb-4">
+              <h2 id="calMonthLabel" class="text-sm font-semibold">Takvim</h2>
+              <div class="flex items-center gap-1.5">
+                <button class="sh-btn" onclick="shiftMonth(-1)">&larr;</button>
+                <button class="sh-btn" onclick="shiftMonth(1)">&rarr;</button>
+                <button class="sh-btn-primary" onclick="openPostModal()">+ Planla</button>
+              </div>
+            </div>
+            <div class="overflow-x-auto">
+              <div id="calendarGrid" class="grid grid-cols-7 gap-1.5 min-w-[600px]"></div>
+            </div>
+          </div>
+
+          <div class="sh-card">
+            <div class="px-4 py-3 border-b border-zinc-800 flex items-center justify-between">
+              <h2 class="text-sm font-semibold">Periyodik Kurallar</h2>
+              <button class="sh-btn-primary" onclick="openScheduleModal()">+ Kural</button>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="border-b border-zinc-800 text-zinc-400">
+                  <tr>
+                    <th class="px-4 py-2.5 font-medium">Kural</th>
+                    <th class="px-4 py-2.5 font-medium">Hesap</th>
+                    <th class="px-4 py-2.5 font-medium">Saatler</th>
+                    <th class="px-4 py-2.5 font-medium">Son Çalışma</th>
+                    <th class="px-4 py-2.5 font-medium text-right">İşlem</th>
+                  </tr>
+                </thead>
+                <tbody id="schedulesTable" class="divide-y divide-zinc-800/80"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB: POSTS -->
+        <section id="tab-posts" class="hidden">
+          <div class="sh-card">
+            <div class="px-4 py-3 border-b border-zinc-800 flex items-center justify-between">
+              <h2 class="text-sm font-semibold">Paylaşımlar</h2>
+              <button class="sh-btn-primary" onclick="openPostModal()">+ Yeni Paylaşım</button>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="border-b border-zinc-800 text-zinc-400">
+                  <tr>
+                    <th class="px-4 py-2.5 font-medium">Başlık</th>
+                    <th class="px-4 py-2.5 font-medium">Hesap</th>
+                    <th class="px-4 py-2.5 font-medium">Durum</th>
+                    <th class="px-4 py-2.5 font-medium">Zaman</th>
+                    <th class="px-4 py-2.5 font-medium text-right">İşlem</th>
+                  </tr>
+                </thead>
+                <tbody id="postsTable" class="divide-y divide-zinc-800/80"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
 
   <!-- MODAL: ACCOUNT CRUD -->
   <dialog id="accountModal">
-    <form method="dialog" onsubmit="saveAccount(event)">
-      <h3 id="accModalTitle" style="margin-top:0;">Hesap Ekle / Düzenle</h3>
+    <form method="dialog" onsubmit="saveAccount(event)" class="space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 id="accModalTitle" class="text-sm font-semibold">Hesap</h3>
+        <button type="button" class="sh-btn-ghost" onclick="document.getElementById('accountModal').close()">Kapat</button>
+      </div>
       <input type="hidden" id="accId" />
-      <div class="form-grid">
-        <div><label>Hesap Adı</label><input id="accName" required placeholder="ör. TikTok GTA 6 TR" /></div>
-        <div><label>Handle</label><input id="accHandle" placeholder="@kullanici" /></div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div><label class="sh-label">Ad</label><input id="accName" class="sh-input" required /></div>
+        <div><label class="sh-label">Handle</label><input id="accHandle" class="sh-input" placeholder="@" /></div>
         <div>
-          <label>Platform</label>
-          <select id="accPlatform">
+          <label class="sh-label">Platform</label>
+          <select id="accPlatform" class="sh-input">
             <option value="tiktok">TikTok</option>
             <option value="youtube">YouTube</option>
             <option value="instagram">Instagram</option>
           </select>
         </div>
-        <div><label>Kategori</label><input id="accCategory" value="gaming" placeholder="gaming, business, podcast" /></div>
+        <div><label class="sh-label">Kategori</label><input id="accCategory" class="sh-input" value="gaming" /></div>
         <div>
-          <label>Dil</label>
-          <select id="accLanguage"><option value="tr">Türkçe (tr)</option><option value="en">İngilizce (en)</option></select>
+          <label class="sh-label">Dil</label>
+          <select id="accLanguage" class="sh-input"><option value="tr">tr</option><option value="en">en</option></select>
         </div>
         <div>
-          <label>İçerik Konsepti</label>
-          <select id="accStyle">
-            <option value="auto">Otomatik (auto)</option>
-            <option value="action_gaming">Oyun/Aksiyon (4sn giriş)</option>
-            <option value="educational_talk">Konu Anlatımı (tam altyazı)</option>
-            <option value="music_edit">Müzik Edit</option>
+          <label class="sh-label">Konsept</label>
+          <select id="accStyle" class="sh-input">
+            <option value="auto">auto</option>
+            <option value="action_gaming">action_gaming</option>
+            <option value="educational_talk">educational_talk</option>
+            <option value="music_edit">music_edit</option>
           </select>
         </div>
-        <div><label>Günlük Yayın Limiti</label><input id="accLimit" type="number" min="1" max="100" value="4" /></div>
+        <div><label class="sh-label">Günlük Limit</label><input id="accLimit" type="number" min="1" max="100" value="4" class="sh-input" /></div>
         <div>
-          <label>Yayın Modu (TikTok / YT)</label>
-          <select id="accMode">
-            <option value="inbox">TikTok: Inbox Taslak</option>
-            <option value="direct">TikTok: Direct Post</option>
-            <option value="private">YouTube: Private (Gizli)</option>
-            <option value="unlisted">YouTube: Unlisted</option>
-            <option value="public">YouTube: Public</option>
+          <label class="sh-label">Mod</label>
+          <select id="accMode" class="sh-input">
+            <option value="inbox">inbox (TikTok)</option>
+            <option value="direct">direct (TikTok)</option>
+            <option value="private">private (YT)</option>
+            <option value="unlisted">unlisted (YT)</option>
+            <option value="public">public (YT)</option>
           </select>
         </div>
-        <div><label>Client Key</label><input id="accClientKey" placeholder="sbaw..." /></div>
-        <div><label>Client Secret (boşsa mevcut korunur)</label><input id="accClientSecret" type="password" placeholder="••••••••" /></div>
-        <div><label>Public Key</label><input id="accPublicKey" placeholder="Opsiyonel public key" /></div>
-        <div><label>API Key (boşsa mevcut korunur)</label><input id="accApiKey" type="password" placeholder="Opsiyonel API key" /></div>
-        <div><label>Redirect URI</label><input id="accRedirect" value="https://sametturel.github.io/ClippingStudio/callback.html" /></div>
-        <div><label>Token Dosya Yolu</label><input id="accTokenPath" placeholder="./secrets/tiktok_acc1_token.json" /></div>
-        <div class="full"><label>Notlar</label><textarea id="accNotes" placeholder="Hesap stratejisi, niş kuralları..."></textarea></div>
+        <div><label class="sh-label">Client Key</label><input id="accClientKey" class="sh-input" /></div>
+        <div><label class="sh-label">Client Secret</label><input id="accClientSecret" type="password" class="sh-input" placeholder="••••••" /></div>
+        <div><label class="sh-label">Public Key</label><input id="accPublicKey" class="sh-input" /></div>
+        <div><label class="sh-label">API Key</label><input id="accApiKey" type="password" class="sh-input" placeholder="••••••" /></div>
+        <div><label class="sh-label">Redirect URI</label><input id="accRedirect" class="sh-input" value="https://sametturel.github.io/ClippingStudio/callback.html" /></div>
+        <div><label class="sh-label">Token Yolu</label><input id="accTokenPath" class="sh-input" /></div>
       </div>
-      <div class="actions" style="justify-content:flex-end;margin-top:14px;">
-        <button type="button" class="btn" onclick="document.getElementById('accountModal').close()">İptal</button>
-        <button type="submit" class="btn primary">Kaydet</button>
+      <div class="flex justify-end gap-2 pt-2 border-t border-zinc-800">
+        <button type="button" class="sh-btn" onclick="document.getElementById('accountModal').close()">İptal</button>
+        <button type="submit" class="sh-btn-primary">Kaydet</button>
       </div>
     </form>
   </dialog>
 
-  <!-- MODAL: SOURCE CRUD -->
+  <!-- MODAL: SOURCE -->
   <dialog id="sourceModal">
-    <form method="dialog" onsubmit="saveSource(event)">
-      <h3 style="margin-top:0;">Yeni Video Kaynağı Ekle</h3>
-      <div class="form-grid">
-        <div class="full"><label>Kaynak Başlığı</label><input id="srcTitle" required placeholder="ör. Foltyn GTA 6 Yeni Bölüm" /></div>
-        <div class="full"><label>Video / Kanal URL</label><input id="srcUrl" required placeholder="https://www.youtube.com/watch?v=..." /></div>
-        <div><label>Kategori</label><input id="srcCategory" value="gaming" /></div>
-        <div><label>Kampanya URL (Opsiyonel)</label><input id="srcCampaignUrl" placeholder="https://contentrewards.com/discover/..." /></div>
-        <div class="full"><label>Hedef Hesap (Opsiyonel)</label><select id="srcAccountSelect"></select></div>
-        <div class="full"><label>Notlar</label><textarea id="srcNotes"></textarea></div>
+    <form method="dialog" onsubmit="saveSource(event)" class="space-y-4">
+      <h3 class="text-sm font-semibold">Yeni Kaynak</h3>
+      <div class="space-y-3">
+        <div><label class="sh-label">Başlık</label><input id="srcTitle" class="sh-input" required /></div>
+        <div><label class="sh-label">URL</label><input id="srcUrl" class="sh-input" required /></div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div><label class="sh-label">Kategori</label><input id="srcCategory" class="sh-input" value="gaming" /></div>
+          <div><label class="sh-label">Hesap</label><select id="srcAccountSelect" class="sh-input"></select></div>
+        </div>
       </div>
-      <div class="actions" style="justify-content:flex-end;margin-top:14px;">
-        <button type="button" class="btn" onclick="document.getElementById('sourceModal').close()">İptal</button>
-        <button type="submit" class="btn primary">Kaydet</button>
+      <div class="flex justify-end gap-2 pt-2 border-t border-zinc-800">
+        <button type="button" class="sh-btn" onclick="document.getElementById('sourceModal').close()">İptal</button>
+        <button type="submit" class="sh-btn-primary">Kaydet</button>
       </div>
     </form>
   </dialog>
 
-  <!-- MODAL: POST CREATE / SCHEDULE -->
+  <!-- MODAL: POST -->
   <dialog id="postModal">
-    <form method="dialog" onsubmit="savePost(event)">
-      <h3 style="margin-top:0;">Paylaşım Oluştur / Takvime Planla</h3>
+    <form method="dialog" onsubmit="savePost(event)" class="space-y-4">
+      <h3 class="text-sm font-semibold">Paylaşım Planla</h3>
       <input type="hidden" id="postClipId" />
-      <div class="form-grid">
-        <div><label>Hedef Hesap</label><select id="postAccountId" required></select></div>
-        <div><label>Planlanan Tarih &amp; Saat (Boş = Taslak)</label><input id="postScheduledAt" type="datetime-local" /></div>
-        <div class="full"><label>Video Dosya Yolu (.mp4)</label><input id="postVideoPath" required placeholder="data/renders/..." /></div>
-        <div class="full"><label>Başlık / Hook</label><input id="postTitle" required /></div>
-        <div class="full"><label>Açıklama</label><textarea id="postDesc"></textarea></div>
-        <div class="full"><label>Hashtagler (boşlukla ayırın)</label><input id="postTags" placeholder="#Shorts #keşfet #gta6" /></div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div><label class="sh-label">Hesap</label><select id="postAccountId" class="sh-input" required></select></div>
+        <div><label class="sh-label">Tarih / Saat</label><input id="postScheduledAt" type="datetime-local" class="sh-input" /></div>
+        <div class="sm:col-span-2"><label class="sh-label">Video Yolu</label><input id="postVideoPath" class="sh-input" required /></div>
+        <div class="sm:col-span-2"><label class="sh-label">Başlık</label><input id="postTitle" class="sh-input" required /></div>
+        <div class="sm:col-span-2"><label class="sh-label">Açıklama</label><textarea id="postDesc" class="sh-textarea"></textarea></div>
+        <div class="sm:col-span-2"><label class="sh-label">Etiketler</label><input id="postTags" class="sh-input" /></div>
       </div>
-      <div class="actions" style="justify-content:flex-end;margin-top:14px;">
-        <button type="button" class="btn" onclick="document.getElementById('postModal').close()">İptal</button>
-        <button type="submit" class="btn primary">Kaydet</button>
+      <div class="flex justify-end gap-2 pt-2 border-t border-zinc-800">
+        <button type="button" class="sh-btn" onclick="document.getElementById('postModal').close()">İptal</button>
+        <button type="submit" class="sh-btn-primary">Kaydet</button>
       </div>
     </form>
   </dialog>
 
-  <!-- MODAL: RECURRING SCHEDULE -->
+  <!-- MODAL: SCHEDULE -->
   <dialog id="scheduleModal">
-    <form method="dialog" onsubmit="saveSchedule(event)">
-      <h3 style="margin-top:0;">Periyodik Otomatik Yayın Kuralı</h3>
-      <div class="form-grid">
-        <div><label>Hedef Hesap</label><select id="schAccountId" required></select></div>
-        <div><label>Kural Adı</label><input id="schName" value="Günlük 2 Slot" required /></div>
-        <div class="full"><label>Saatler (virgülle ayırın, HH:MM)</label><input id="schTimes" value="13:00, 19:00" required /></div>
+    <form method="dialog" onsubmit="saveSchedule(event)" class="space-y-4">
+      <h3 class="text-sm font-semibold">Periyodik Kural</h3>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div><label class="sh-label">Hesap</label><select id="schAccountId" class="sh-input" required></select></div>
+        <div><label class="sh-label">Ad</label><input id="schName" class="sh-input" value="Günlük" required /></div>
+        <div class="sm:col-span-2"><label class="sh-label">Saatler (HH:MM, virgüllü)</label><input id="schTimes" class="sh-input" value="13:00, 19:00" required /></div>
       </div>
-      <div class="actions" style="justify-content:flex-end;margin-top:14px;">
-        <button type="button" class="btn" onclick="document.getElementById('scheduleModal').close()">İptal</button>
-        <button type="submit" class="btn primary">Kuralı Kaydet</button>
+      <div class="flex justify-end gap-2 pt-2 border-t border-zinc-800">
+        <button type="button" class="sh-btn" onclick="document.getElementById('scheduleModal').close()">İptal</button>
+        <button type="submit" class="sh-btn-primary">Kaydet</button>
       </div>
     </form>
   </dialog>
 
-  <div id="toast" class="toast"></div>
+  <div id="toast" class="fixed bottom-4 right-4 z-50 hidden rounded-md border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs text-zinc-100 shadow-lg"></div>
 
   <script>
     const state = {
@@ -412,8 +400,13 @@
     function toast(msg) {
       const el = document.getElementById('toast');
       el.textContent = msg;
-      el.style.display = 'block';
-      setTimeout(() => { el.style.display = 'none'; }, 3200);
+      el.classList.remove('hidden');
+      setTimeout(() => el.classList.add('hidden'), 2800);
+    }
+
+    function toggleMobileSidebar(open) {
+      document.getElementById('sidebar').classList.toggle('-translate-x-full', !open);
+      document.getElementById('sidebarBackdrop').classList.toggle('hidden', !open);
     }
 
     async function api(url, opts = {}) {
@@ -430,7 +423,11 @@
 
     function switchTab(tab) {
       state.tab = tab;
-      document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+      document.querySelectorAll('.nav-tab').forEach(b => {
+        const active = b.dataset.tab === tab;
+        b.classList.toggle('!text-zinc-50', active);
+        b.classList.toggle('!bg-zinc-900', active);
+      });
       ['overview', 'accounts', 'library', 'calendar', 'posts'].forEach(t => {
         document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tab);
       });
@@ -439,9 +436,11 @@
 
     function setPlatformFilter(p) {
       state.platform = p;
-      document.querySelectorAll('#platformChips .chip').forEach(c => {
-        const map = { 'Tümü': '', 'TikTok': 'tiktok', 'YouTube': 'youtube', 'Instagram': 'instagram' };
-        c.classList.toggle('active', map[c.textContent] === p);
+      document.querySelectorAll('.pf-chip').forEach(c => {
+        const on = c.dataset.p === p;
+        c.classList.toggle('bg-zinc-800', on);
+        c.classList.toggle('text-zinc-50', on);
+        c.classList.toggle('text-zinc-400', !on);
       });
       refreshAll();
     }
@@ -453,6 +452,7 @@
 
     function selectAccount(id) {
       state.accountId = id;
+      toggleMobileSidebar(false);
       refreshAll();
     }
 
@@ -481,22 +481,16 @@
       state.library = library;
       state.schedules = schedules;
 
-      // Update categories dropdown
       const catSel = document.getElementById('categoryFilter');
-      const curCat = state.category;
       catSel.innerHTML = '<option value="">Tüm Kategoriler</option>' +
-        overview.categories.map(c => `<option value="${c}" ${c === curCat ? 'selected' : ''}>${c}</option>`).join('');
+        overview.categories.map(c => `<option value="${c}" ${c === state.category ? 'selected' : ''}>${c}</option>`).join('');
 
-      // Scheduler pill
-      const pill = document.getElementById('schedPill');
-      pill.classList.toggle('on', overview.scheduler.enabled);
-      pill.textContent = overview.scheduler.enabled ? 'Zamanlayıcı: Açık' : 'Zamanlayıcı: Duraklatıldı';
-      document.getElementById('schedulerSummary').textContent = overview.scheduler.last_summary;
+      const on = overview.scheduler.enabled;
+      document.getElementById('schedDot').className = `w-1.5 h-1.5 rounded-full ${on ? 'bg-emerald-500' : 'bg-zinc-600'}`;
+      document.getElementById('schedLabel').textContent = on ? 'Aktif' : 'Durdu';
 
-      const selectedAcc = accounts.find(a => a.id === state.accountId);
-      document.getElementById('activeContextTitle').textContent = selectedAcc
-        ? `${selectedAcc.name} (${selectedAcc.platform.toUpperCase()} • ${selectedAcc.category})`
-        : 'Tüm Hesaplar';
+      const sel = accounts.find(a => a.id === state.accountId);
+      document.getElementById('activeContext').textContent = sel ? sel.name : 'Tüm Hesaplar';
 
       renderSidebar();
       renderOverview(overview);
@@ -505,41 +499,66 @@
 
     function renderSidebar() {
       const el = document.getElementById('sidebarAccounts');
-      let html = `<button class="acc-item ${!state.accountId ? 'active' : ''}" onclick="selectAccount('')">
-        <div class="acc-top"><span class="acc-name">Tüm Hesaplar</span><span class="badge b-cat">${state.accounts.length}</span></div>
-        <div class="acc-sub"><span>Genel görünüm</span><span></span></div>
+      let html = `<button onclick="selectAccount('')" class="w-full px-2.5 py-2 rounded-md text-left text-xs flex items-center justify-between cursor-pointer ${!state.accountId ? 'bg-zinc-900 text-zinc-50 font-medium' : 'text-zinc-400 hover:bg-zinc-900/60 hover:text-zinc-200'}">
+        <span>Tüm Hesaplar</span>
+        <span class="text-[11px] text-zinc-500">${state.accounts.length}</span>
       </button>`;
 
       for (const a of state.accounts) {
-        html += `<button class="acc-item ${state.accountId === a.id ? 'active' : ''}" onclick="selectAccount('${a.id}')">
-          <div class="acc-top">
-            <span class="acc-name">${a.name}</span>
-            <span class="badge b-${a.platform}">${a.platform}</span>
-          </div>
-          <div class="acc-sub">
-            <span>${a.category} • ${a.active ? 'Aktif' : 'Duraklatıldı'}</span>
-            <span>${a.used_today}/${a.daily_limit} bugün</span>
-          </div>
+        const active = state.accountId === a.id;
+        html += `<button onclick="selectAccount('${a.id}')" class="w-full px-2.5 py-2 rounded-md text-left text-xs flex items-center justify-between gap-2 cursor-pointer ${active ? 'bg-zinc-900 text-zinc-50 font-medium' : 'text-zinc-400 hover:bg-zinc-900/60 hover:text-zinc-200'}">
+          <span class="truncate flex items-center gap-2">
+            <span class="w-1.5 h-1.5 rounded-full shrink-0 ${a.active ? 'bg-emerald-500' : 'bg-zinc-600'}"></span>
+            <span class="truncate">${a.name}</span>
+          </span>
+          <span class="text-[10px] text-zinc-500 shrink-0">${a.used_today}/${a.daily_limit}</span>
         </button>`;
       }
       el.innerHTML = html;
     }
 
+    function statusBadge(s) {
+      const map = {
+        published: 'border-emerald-900/80 bg-emerald-950/60 text-emerald-400',
+        scheduled: 'border-blue-900/80 bg-blue-950/60 text-blue-400',
+        failed: 'border-red-900/80 bg-red-950/60 text-red-400',
+        draft: 'border-zinc-800 bg-zinc-900 text-zinc-400',
+      };
+      return `<span class="inline-flex rounded px-1.5 py-0.5 text-[11px] border ${map[s] || map.draft}">${s}</span>`;
+    }
+
+    function renderPostRow(p) {
+      const acc = state.accounts.find(a => a.id === p.account_id);
+      const caption = `${p.title}\n${p.description}\n${(p.hashtags || []).join(' ')}`;
+      return `<tr class="hover:bg-zinc-900/40">
+        <td class="px-4 py-2.5 font-medium text-zinc-100 max-w-[260px] truncate">
+          ${p.published_url ? `<a href="${p.published_url}" target="_blank" class="hover:underline">${p.title}</a>` : p.title}
+        </td>
+        <td class="px-4 py-2.5 text-zinc-400">${acc ? acc.name : p.account_id}</td>
+        <td class="px-4 py-2.5">${statusBadge(p.status)}</td>
+        <td class="px-4 py-2.5 text-zinc-400">${p.scheduled_at ? p.scheduled_at.replace('T', ' ').slice(0,16) : '-'}</td>
+        <td class="px-4 py-2.5 text-right space-x-1 whitespace-nowrap">
+          <button class="sh-btn !h-7 !px-2" onclick="publishPostNow('${p.id}', false)">Gönder</button>
+          <button class="sh-btn-ghost !h-7 !px-2" onclick='copyCaption(${JSON.stringify(caption)})'>Kopyala</button>
+          <button class="sh-btn-danger !h-7 !px-2" onclick="deletePost('${p.id}')">Sil</button>
+        </td>
+      </tr>`;
+    }
+
     function renderOverview(overview) {
       const c = overview.counts;
       document.getElementById('kpiGrid').innerHTML = [
-        ['Aktif Hesap', `${c.accounts_active}/${c.accounts_total}`],
-        ['Taslaklar', c.posts_draft],
+        ['Hesaplar', `${c.accounts_active}/${c.accounts_total}`],
+        ['Taslak', c.posts_draft],
         ['Planlanan', c.posts_scheduled],
         ['Yayınlanan', c.posts_published],
-        ['Periyodik Kural', c.schedules_active],
-        ['Video Kaynağı', c.sources],
-      ].map(([k, v]) => `<div class="kpi"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+        ['Kurallar', c.schedules_active],
+      ].map(([k, v]) => `<div class="sh-card p-4"><div class="text-xs text-zinc-400">${k}</div><div class="text-2xl font-semibold mt-1 tracking-tight">${v}</div></div>`).join('');
 
-      const upcoming = state.posts.filter(p => p.status === 'scheduled' || p.status === 'draft').slice(0, 6);
-      document.getElementById('upcomingList').innerHTML = upcoming.length
-        ? upcoming.map(renderPostCard).join('')
-        : '<div class="muted">Henüz planlanmış paylaşım yok. Klip Kütüphanesinden bir videoyu hesaba atayın.</div>';
+      const rows = state.posts.filter(p => p.status === 'scheduled' || p.status === 'draft').slice(0, 8);
+      document.getElementById('upcomingTable').innerHTML = rows.length
+        ? rows.map(renderPostRow).join('')
+        : '<tr><td colspan="5" class="px-4 py-6 text-center text-zinc-500">Kayıt yok</td></tr>';
     }
 
     function renderActiveTab() {
@@ -550,83 +569,58 @@
     }
 
     function renderAccountsTab() {
-      const grid = document.getElementById('accountsGrid');
-      grid.innerHTML = state.accounts.map(a => `
-        <div class="card">
-          <div class="card-row">
-            <strong>${a.name}</strong>
-            <div>
-              <span class="badge b-${a.platform}">${a.platform}</span>
-              <span class="badge b-cat">${a.category}</span>
-            </div>
-          </div>
-          <div class="muted">${a.handle || '-'} • Dil: ${a.language} • Konsept: ${a.content_style} • Limit: ${a.used_today}/${a.daily_limit}</div>
-          <div class="muted">Client Key: <code>${a.credentials.client_key || '-'}</code> • Secret: <code>${a.credentials.client_secret_masked || '-'}</code></div>
-          <div class="muted">Token: ${a.token_connected ? '✅ Bağlı' : '⚠️ Bağlı değil'} (${a.credentials.mode || a.credentials.privacy})</div>
-          <div class="actions">
-            <button class="btn" onclick="openAccountModal('${a.id}')">Düzenle (Keys)</button>
-            <button class="btn" onclick="toggleAccount('${a.id}')">${a.active ? 'Duraklat' : 'Aktifleştir'}</button>
-            ${a.platform === 'tiktok' ? `<button class="btn ok" onclick="connectTikTok('${a.id}')">TikTok Bağla</button>` : ''}
-            <button class="btn danger" onclick="deleteAccount('${a.id}')">Sil</button>
-          </div>
-        </div>
-      `).join('') || '<div class="muted">Hesap bulunamadı.</div>';
+      document.getElementById('accountsTable').innerHTML = state.accounts.map(a => `
+        <tr class="hover:bg-zinc-900/40">
+          <td class="px-4 py-2.5">
+            <div class="font-medium text-zinc-100">${a.name}</div>
+            <div class="text-[11px] text-zinc-500">${a.handle || '-'}</div>
+          </td>
+          <td class="px-4 py-2.5"><span class="sh-badge">${a.platform}</span></td>
+          <td class="px-4 py-2.5 text-zinc-400">${a.category}</td>
+          <td class="px-4 py-2.5 text-zinc-400">${a.used_today}/${a.daily_limit}</td>
+          <td class="px-4 py-2.5">
+            <span class="inline-flex items-center gap-1.5 text-zinc-400">
+              <span class="w-1.5 h-1.5 rounded-full ${a.token_connected ? 'bg-emerald-500' : 'bg-zinc-600'}"></span>
+              ${a.token_connected ? 'Bağlı' : 'Yok'}
+            </span>
+          </td>
+          <td class="px-4 py-2.5 text-right space-x-1 whitespace-nowrap">
+            <button class="sh-btn !h-7 !px-2" onclick="openAccountModal('${a.id}')">Düzenle</button>
+            <button class="sh-btn-ghost !h-7 !px-2" onclick="toggleAccount('${a.id}')">${a.active ? 'Durdur' : 'Aç'}</button>
+            ${a.platform === 'tiktok' ? `<button class="sh-btn !h-7 !px-2" onclick="connectTikTok('${a.id}')">Bağla</button>` : ''}
+            <button class="sh-btn-danger !h-7 !px-2" onclick="deleteAccount('${a.id}')">Sil</button>
+          </td>
+        </tr>
+      `).join('') || '<tr><td colspan="6" class="px-4 py-6 text-center text-zinc-500">Hesap yok</td></tr>';
     }
 
     function renderLibraryTab() {
-      document.getElementById('sourcesGrid').innerHTML = state.sources.map(s => `
-        <div class="card">
-          <div class="card-row"><strong>${s.title}</strong><span class="badge b-cat">${s.category}</span></div>
-          <div class="muted"><a href="${s.url}" target="_blank" style="color:#60a5fa">${s.url}</a></div>
-          <div class="muted">${s.notes || ''}</div>
-          <div class="actions">
-            <button class="btn danger" onclick="deleteSource('${s.id}')">Sil</button>
-          </div>
-        </div>
-      `).join('') || '<div class="muted">Henüz kayıtlı video kaynağı yok.</div>';
+      document.getElementById('sourcesTable').innerHTML = state.sources.map(s => `
+        <tr class="hover:bg-zinc-900/40">
+          <td class="px-4 py-2.5 font-medium">${s.title}</td>
+          <td class="px-4 py-2.5"><span class="sh-badge">${s.category}</span></td>
+          <td class="px-4 py-2.5 text-zinc-400 max-w-[280px] truncate"><a href="${s.url}" target="_blank" class="hover:underline">${s.url}</a></td>
+          <td class="px-4 py-2.5 text-right"><button class="sh-btn-danger !h-7 !px-2" onclick="deleteSource('${s.id}')">Sil</button></td>
+        </tr>
+      `).join('') || '<tr><td colspan="4" class="px-4 py-6 text-center text-zinc-500">Kaynak yok</td></tr>';
 
       document.getElementById('libraryGrid').innerHTML = state.library.slice(0, 18).map(item => `
-        <div class="card">
-          ${item.clip_id ? `<video class="thumb" controls preload="metadata" src="/api/media/clip/${item.clip_id}"></video>` : ''}
-          <div class="card-row">
-            <strong>${item.title}</strong>
-            <span class="badge b-cat">${item.duration_sec}s • Skor ${item.virality_score}</span>
-          </div>
-          <div class="muted">${(item.description || '').slice(0, 110)}</div>
-          <div class="actions">
-            <button class="btn primary" onclick='assignLibraryClip(${JSON.stringify(item).replace(/'/g, "&#39;")})'>Hesaba &amp; Takvime Ata</button>
-          </div>
-        </div>
-      `).join('') || '<div class="muted">Henüz render edilmiş klip yok.</div>';
-    }
-
-    function renderPostCard(p) {
-      const acc = state.accounts.find(a => a.id === p.account_id);
-      const caption = `${p.title}\n${p.description}\n${(p.hashtags || []).join(' ')}`;
-      return `<div class="card">
-        <div class="card-row">
-          <strong>${p.title}</strong>
-          <div>
-            <span class="badge b-${p.platform}">${acc ? acc.name : p.account_id}</span>
-            <span class="badge b-${p.status}">${p.status}</span>
+        <div class="sh-card overflow-hidden flex flex-col">
+          ${item.clip_id ? `<video class="w-full h-56 bg-black object-contain" controls preload="metadata" src="/api/media/clip/${item.clip_id}"></video>` : ''}
+          <div class="p-3 flex items-center justify-between gap-2 border-t border-zinc-800">
+            <div class="min-w-0">
+              <div class="text-xs font-medium truncate">${item.title}</div>
+              <div class="text-[11px] text-zinc-500">${item.duration_sec}s</div>
+            </div>
+            <button class="sh-btn-primary !h-7 !px-2.5 shrink-0" onclick='assignLibraryClip(${JSON.stringify(item).replace(/'/g, "&#39;")})'>Ata</button>
           </div>
         </div>
-        <div class="muted">${p.scheduled_at ? '⏰ ' + p.scheduled_at.replace('T', ' ') : 'Taslak (saat atanmadı)'}</div>
-        <div class="muted">${p.description || ''}</div>
-        ${p.published_url ? `<div class="muted"><a href="${p.published_url}" target="_blank" style="color:#34d399">${p.published_url}</a></div>` : ''}
-        ${p.error ? `<div class="muted" style="color:#f87171">Hata: ${p.error}</div>` : ''}
-        <div class="actions">
-          <button class="btn ok" onclick="publishPostNow('${p.id}', false)">Şimdi Gönder</button>
-          <button class="btn" onclick="publishPostNow('${p.id}', true)">Dry-Run</button>
-          <button class="btn" onclick='copyCaption(${JSON.stringify(caption)})'>Açıklama Kopyala</button>
-          <button class="btn danger" onclick="deletePost('${p.id}')">Sil</button>
-        </div>
-      </div>`;
+      `).join('') || '<div class="text-xs text-zinc-500">Klip yok</div>';
     }
 
     function renderPostsTab() {
-      document.getElementById('postsGrid').innerHTML = state.posts.map(renderPostCard).join('') ||
-        '<div class="muted">Bu filtrede paylaşım yok.</div>';
+      document.getElementById('postsTable').innerHTML = state.posts.map(renderPostRow).join('') ||
+        '<tr><td colspan="5" class="px-4 py-6 text-center text-zinc-500">Paylaşım yok</td></tr>';
     }
 
     function shiftMonth(delta) {
@@ -637,47 +631,44 @@
     function renderCalendarTab() {
       const y = state.calDate.getFullYear();
       const m = state.calDate.getMonth();
-      const monthNames = ['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık'];
-      document.getElementById('calMonthLabel').textContent = `${monthNames[m]} ${y}`;
+      const months = ['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık'];
+      document.getElementById('calMonthLabel').textContent = `${months[m]} ${y}`;
 
-      const firstDow = (new Date(y, m, 1).getDay() + 6) % 7; // Mon=0
-      const daysInMonth = new Date(y, m + 1, 0).getDate();
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const firstDow = (new Date(y, m, 1).getDay() + 6) % 7;
+      const days = new Date(y, m + 1, 0).getDate();
+      const today = new Date().toISOString().slice(0, 10);
 
-      let html = ['Pzt','Sal','Çar','Per','Cum','Cmt','Paz'].map(d => `<div class="cal-dow">${d}</div>`).join('');
-      for (let i = 0; i < firstDow; i++) html += '<div class="cal-day" style="opacity:.3"></div>';
+      let html = ['Pzt','Sal','Çar','Per','Cum','Cmt','Paz'].map(d => `<div class="text-[11px] text-zinc-500 text-center py-1 font-medium">${d}</div>`).join('');
+      for (let i = 0; i < firstDow; i++) html += '<div class="min-h-[82px] rounded-md border border-zinc-900 bg-zinc-950/40"></div>';
 
-      for (let d = 1; d <= daysInMonth; d++) {
-        const dayKey = `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-        const dayPosts = state.posts.filter(p => (p.scheduled_at || p.published_at || '').startsWith(dayKey));
-        html += `<div class="cal-day ${dayKey === todayStr ? 'today' : ''}">
-          <div class="cal-num">${d}</div>
-          ${dayPosts.map(p => `<div class="cal-ev ${p.status}" title="${p.title}" onclick="switchTab('posts')">${(p.scheduled_at || '').slice(11,16)} ${p.title}</div>`).join('')}
+      for (let d = 1; d <= days; d++) {
+        const key = `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        const items = state.posts.filter(p => (p.scheduled_at || p.published_at || '').startsWith(key));
+        html += `<div class="min-h-[82px] rounded-md border ${key === today ? 'border-zinc-400' : 'border-zinc-800'} bg-zinc-950 p-1.5 space-y-1">
+          <div class="text-[11px] text-zinc-500 font-medium">${d}</div>
+          ${items.map(p => `<div onclick="switchTab('posts')" class="text-[10px] px-1.5 py-0.5 rounded truncate cursor-pointer ${p.status === 'published' ? 'bg-emerald-950 text-emerald-300' : 'bg-zinc-800 text-zinc-200'}">${(p.scheduled_at || '').slice(11,16)} ${p.title}</div>`).join('')}
         </div>`;
       }
       document.getElementById('calendarGrid').innerHTML = html;
 
-      document.getElementById('schedulesGrid').innerHTML = state.schedules.map(s => {
+      document.getElementById('schedulesTable').innerHTML = state.schedules.map(s => {
         const acc = state.accounts.find(a => a.id === s.account_id);
-        return `<div class="card">
-          <div class="card-row"><strong>${s.name}</strong><span class="badge ${s.enabled ? 'b-published' : 'b-draft'}">${s.enabled ? 'Aktif' : 'Pasif'}</span></div>
-          <div class="muted">Hesap: ${acc ? acc.name : s.account_id} • Saatler: <strong>${s.times_hhmm.join(', ')}</strong></div>
-          <div class="muted">Son tetikleme: ${s.last_triggered_slot || 'Henüz yok'}</div>
-          <div class="actions">
-            <button class="btn danger" onclick="deleteSchedule('${s.id}')">Kuralı Sil</button>
-          </div>
-        </div>`;
-      }).join('') || '<div class="muted">Henüz periyodik kural eklenmedi.</div>';
+        return `<tr class="hover:bg-zinc-900/40">
+          <td class="px-4 py-2.5 font-medium">${s.name}</td>
+          <td class="px-4 py-2.5 text-zinc-400">${acc ? acc.name : s.account_id}</td>
+          <td class="px-4 py-2.5"><span class="sh-badge">${s.times_hhmm.join(', ')}</span></td>
+          <td class="px-4 py-2.5 text-zinc-500">${s.last_triggered_slot || '-'}</td>
+          <td class="px-4 py-2.5 text-right"><button class="sh-btn-danger !h-7 !px-2" onclick="deleteSchedule('${s.id}')">Sil</button></td>
+        </tr>`;
+      }).join('') || '<tr><td colspan="5" class="px-4 py-6 text-center text-zinc-500">Kural yok</td></tr>';
     }
-
-    // ── CRUD Actions ───────────────────────────────────────────────────────
 
     async function openAccountModal(id = '') {
       const dlg = document.getElementById('accountModal');
       document.getElementById('accId').value = id;
       if (id) {
         const a = await api(`/api/accounts/${id}`);
-        document.getElementById('accModalTitle').textContent = `Hesabı Düzenle: ${a.name}`;
+        document.getElementById('accModalTitle').textContent = a.name;
         document.getElementById('accName').value = a.name;
         document.getElementById('accHandle').value = a.handle || '';
         document.getElementById('accPlatform').value = a.platform;
@@ -692,17 +683,9 @@
         document.getElementById('accApiKey').value = '';
         document.getElementById('accRedirect').value = a.credentials.redirect_uri || '';
         document.getElementById('accTokenPath').value = a.credentials.token_path || '';
-        document.getElementById('accNotes').value = a.notes || '';
       } else {
-        document.getElementById('accModalTitle').textContent = 'Yeni Hesap Ekle';
-        document.getElementById('accName').value = '';
-        document.getElementById('accHandle').value = '';
-        document.getElementById('accClientKey').value = '';
-        document.getElementById('accClientSecret').value = '';
-        document.getElementById('accPublicKey').value = '';
-        document.getElementById('accApiKey').value = '';
-        document.getElementById('accTokenPath').value = '';
-        document.getElementById('accNotes').value = '';
+        document.getElementById('accModalTitle').textContent = 'Yeni Hesap';
+        ['accName','accHandle','accClientKey','accClientSecret','accPublicKey','accApiKey','accTokenPath'].forEach(k => document.getElementById(k).value = '');
       }
       dlg.showModal();
     }
@@ -720,7 +703,6 @@
         language: document.getElementById('accLanguage').value,
         content_style: document.getElementById('accStyle').value,
         daily_limit: Number(document.getElementById('accLimit').value || 4),
-        notes: document.getElementById('accNotes').value,
         credentials: {
           client_key: document.getElementById('accClientKey').value,
           client_secret: document.getElementById('accClientSecret').value,
@@ -732,28 +714,18 @@
           privacy: platform === 'youtube' ? modeVal : 'private',
         }
       };
-      if (id) {
-        await api(`/api/accounts/${id}`, { method: 'PUT', body: JSON.stringify(payload) });
-        toast('Hesap güncellendi.');
-      } else {
-        await api('/api/accounts', { method: 'POST', body: JSON.stringify(payload) });
-        toast('Yeni hesap eklendi.');
-      }
+      await api(id ? `/api/accounts/${id}` : '/api/accounts', { method: id ? 'PUT' : 'POST', body: JSON.stringify(payload) });
       document.getElementById('accountModal').close();
+      toast('Kaydedildi');
       refreshAll();
     }
 
-    async function toggleAccount(id) {
-      await api(`/api/accounts/${id}/toggle`, { method: 'POST' });
-      toast('Hesap durumu güncellendi.');
-      refreshAll();
-    }
-
+    async function toggleAccount(id) { await api(`/api/accounts/${id}/toggle`, { method: 'POST' }); refreshAll(); }
     async function deleteAccount(id) {
-      if (!confirm('Bu hesabı silmek istediğinize emin misiniz?')) return;
+      if (!confirm('Hesap silinsin mi?')) return;
       await api(`/api/accounts/${id}`, { method: 'DELETE' });
       if (state.accountId === id) state.accountId = '';
-      toast('Hesap silindi.');
+      toast('Silindi');
       refreshAll();
     }
 
@@ -761,25 +733,20 @@
       try {
         const { auth_url } = await api(`/api/accounts/${id}/oauth-url`);
         window.open(auth_url, '_blank');
-        const code = prompt('TikTok onayından sonra callback sayfasındaki "code" değerini yapıştırın:');
+        const code = prompt('Callback sayfasındaki code:');
         if (!code) return;
         await api(`/api/accounts/${id}/oauth-complete`, { method: 'POST', body: JSON.stringify({ code }) });
-        toast('TikTok hesabı başarıyla bağlandı!');
+        toast('Bağlandı');
         refreshAll();
-      } catch (err) { toast('Hata: ' + err.message); }
+      } catch (err) { toast(err.message); }
     }
 
-    function _populateAccountSelect(selectId, allowAll = false) {
-      const sel = document.getElementById(selectId);
-      sel.innerHTML = (allowAll ? '<option value="">Tüm Hesaplar</option>' : '') +
-        state.accounts.map(a => `<option value="${a.id}" ${a.id === state.accountId ? 'selected' : ''}>${a.name} (${a.platform} • ${a.category})</option>`).join('');
+    function _fillAcc(selectId, allowAll = false) {
+      document.getElementById(selectId).innerHTML = (allowAll ? '<option value="">Tümü</option>' : '') +
+        state.accounts.map(a => `<option value="${a.id}" ${a.id === state.accountId ? 'selected' : ''}>${a.name}</option>`).join('');
     }
 
-    function openSourceModal() {
-      _populateAccountSelect('srcAccountSelect', true);
-      document.getElementById('sourceModal').showModal();
-    }
-
+    function openSourceModal() { _fillAcc('srcAccountSelect', true); document.getElementById('sourceModal').showModal(); }
     async function saveSource(e) {
       e.preventDefault();
       const accId = document.getElementById('srcAccountSelect').value;
@@ -789,30 +756,18 @@
           title: document.getElementById('srcTitle').value,
           url: document.getElementById('srcUrl').value,
           category: document.getElementById('srcCategory').value || 'gaming',
-          campaign_url: document.getElementById('srcCampaignUrl').value,
           account_ids: accId ? [accId] : [],
-          notes: document.getElementById('srcNotes').value,
         }),
       });
       document.getElementById('sourceModal').close();
-      toast('Video kaynağı eklendi.');
+      toast('Kaydedildi');
       refreshAll();
     }
+    async function deleteSource(id) { await api(`/api/sources/${id}`, { method: 'DELETE' }); refreshAll(); }
 
-    async function deleteSource(id) {
-      await api(`/api/sources/${id}`, { method: 'DELETE' });
-      toast('Kaynak silindi.');
-      refreshAll();
-    }
-
-    function openPostModal() {
-      _populateAccountSelect('postAccountId', false);
-      document.getElementById('postClipId').value = '';
-      document.getElementById('postModal').showModal();
-    }
-
+    function openPostModal() { _fillAcc('postAccountId', false); document.getElementById('postClipId').value = ''; document.getElementById('postModal').showModal(); }
     function assignLibraryClip(item) {
-      _populateAccountSelect('postAccountId', false);
+      _fillAcc('postAccountId', false);
       document.getElementById('postClipId').value = item.clip_id || '';
       document.getElementById('postVideoPath').value = item.video_path || '';
       document.getElementById('postTitle').value = item.title || '';
@@ -821,7 +776,6 @@
       document.getElementById('postScheduledAt').value = '';
       document.getElementById('postModal').showModal();
     }
-
     async function savePost(e) {
       e.preventDefault();
       const sched = document.getElementById('postScheduledAt').value;
@@ -840,34 +794,20 @@
         }),
       });
       document.getElementById('postModal').close();
-      toast(sched ? 'Paylaşım takvime planlandı!' : 'Paylaşım taslak olarak eklendi.');
+      toast('Kaydedildi');
       refreshAll();
     }
-
     async function publishPostNow(id, dryRun) {
       try {
         await api(`/api/posts/${id}/publish-now?dry_run=${dryRun}`, { method: 'POST' });
-        toast(dryRun ? 'Dry-Run başarılı!' : 'Paylaşım gönderildi!');
+        toast('Gönderildi');
         refreshAll();
-      } catch (err) { toast('Hata: ' + err.message); }
+      } catch (err) { toast(err.message); }
     }
+    async function deletePost(id) { await api(`/api/posts/${id}`, { method: 'DELETE' }); refreshAll(); }
+    function copyCaption(text) { navigator.clipboard.writeText(text); toast('Kopyalandı'); }
 
-    async function deletePost(id) {
-      await api(`/api/posts/${id}`, { method: 'DELETE' });
-      toast('Paylaşım silindi.');
-      refreshAll();
-    }
-
-    function copyCaption(text) {
-      navigator.clipboard.writeText(text);
-      toast('Açıklama panoya kopyalandı!');
-    }
-
-    function openScheduleModal() {
-      _populateAccountSelect('schAccountId', false);
-      document.getElementById('scheduleModal').showModal();
-    }
-
+    function openScheduleModal() { _fillAcc('schAccountId', false); document.getElementById('scheduleModal').showModal(); }
     async function saveSchedule(e) {
       e.preventDefault();
       const times = document.getElementById('schTimes').value.split(',').map(s => s.trim()).filter(Boolean);
@@ -882,24 +822,14 @@
         }),
       });
       document.getElementById('scheduleModal').close();
-      toast('Periyodik zamanlayıcı kuralı eklendi!');
+      toast('Kaydedildi');
       refreshAll();
     }
-
-    async function deleteSchedule(id) {
-      await api(`/api/schedules/${id}`, { method: 'DELETE' });
-      toast('Kural silindi.');
-      refreshAll();
-    }
-
-    async function toggleScheduler() {
-      await api('/api/scheduler/toggle', { method: 'POST' });
-      refreshAll();
-    }
-
+    async function deleteSchedule(id) { await api(`/api/schedules/${id}`, { method: 'DELETE' }); refreshAll(); }
+    async function toggleScheduler() { await api('/api/scheduler/toggle', { method: 'POST' }); refreshAll(); }
     async function runSchedulerNow() {
       const res = await api('/api/scheduler/run-now', { method: 'POST' });
-      toast(`Tarama bitti (Yayınlanan: ${res.result.published}, Hata: ${res.result.failed})`);
+      toast(`Yayınlanan: ${res.result.published}`);
       refreshAll();
     }
 
