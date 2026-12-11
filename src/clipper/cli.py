@@ -463,6 +463,23 @@ def auth_tiktok(
 
 
 @app.command()
+def studio(
+    host: str | None = typer.Option(None, "--host", help="Bind host."),
+    port: int | None = typer.Option(None, "--port", help="Bind port."),
+) -> None:
+    """Launch the Multi-Account, JSON-backed ClipperStudio Control Panel with Calendar & Scheduler."""
+    from clipper.studio.app import create_studio_app
+
+    settings = Settings()
+    bind_host = host or settings.review_host
+    bind_port = port or settings.review_port
+    console.print(
+        f"[bold yellow]Starting ClipperStudio Control Panel[/bold yellow] at [cyan]http://{bind_host}:{bind_port}[/cyan]"
+    )
+    uvicorn.run(create_studio_app(settings=settings), host=bind_host, port=bind_port)
+
+
+@app.command()
 def review(
     host: str | None = typer.Option(None, "--host", help="Bind host."),
     port: int | None = typer.Option(None, "--port", help="Bind port."),

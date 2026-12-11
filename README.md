@@ -70,7 +70,11 @@ uv run clipper campaign add \
 # İzinli bir kaynak videoyu (YouTube URL veya yerel .mp4) işleyip 9:16 klipler üretin
 uv run clipper process --campaign 1 --source "https://www.youtube.com/watch?v=..." --max-clips 3
 
-# Yerel Review Dashboard'u açın (tarayıcıda izleyip Onayla / Reddet / Yayınla)
+# Çoklu Hesap, JSON CRUD & Takvim/Zamanlayıcı Kontrol Panelini açın:
+uv run clipper studio
+# Tarayıcı: http://127.0.0.1:8787 (data/studio/*.json üzerinde çalışır)
+
+# Basit klip inceleme panelini açın:
 uv run clipper review
 
 # CLI üzerinden onaylayın ve YouTube Shorts'a yükleyin (önce --dry-run ile doğrulayın)
