@@ -422,6 +422,7 @@
       category: '',
       accountId: '',
       tab: 'overview',
+      allAccounts: [],
       accounts: [],
       posts: [],
       sources: [],
@@ -430,11 +431,21 @@
       calDate: new Date(),
     };
 
+    function esc(value) {
+      return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
     function toast(msg) {
       const el = document.getElementById('toast');
       el.textContent = msg;
       el.classList.remove('hidden');
-      setTimeout(() => el.classList.add('hidden'), 2800);
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.add('hidden'), 3000);
     }
 
     function toggleMobileSidebar(open) {
@@ -444,6 +455,7 @@
 
     async function api(url, opts = {}) {
       const res = await fetch(url, {
+        cache: 'no-store',
         headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
         ...opts,
       });
@@ -454,20 +466,28 @@
       return res.json();
     }
 
-    function switchTab(tab) {
+    function _applyTabVisibility(tab) {
       state.tab = tab;
       document.querySelectorAll('.nav-tab').forEach(b => {
-        const active = b.dataset.tab === tab;
+        const active = b.dataset.tab === tab || (tab === 'account-edit' && b.dataset.tab === 'accounts');
         b.classList.toggle('!text-zinc-50', active);
         b.classList.toggle('!bg-zinc-900', active);
       });
       ['overview', 'accounts', 'account-edit', 'library', 'calendar', 'posts'].forEach(t => {
         document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tab);
       });
-      renderActiveTab();
     }
 
-    function setPlatformFilter(p) {
+    async function switchTab(tab, skipRefresh = false) {
+      _applyTabVisibility(tab);
+      if (!skipRefresh && tab !== 'account-edit') {
+        await refreshAll();
+      } else {
+        renderActiveTab();
+      }
+    }
+
+    async function setPlatformFilter(p) {
       state.platform = p;
       document.querySelectorAll('.pf-chip').forEach(c => {
         const on = c.dataset.p === p;
@@ -475,60 +495,83 @@
         c.classList.toggle('text-zinc-50', on);
         c.classList.toggle('text-zinc-400', !on);
       });
-      refreshAll();
+      await refreshAll();
     }
 
-    function setCategoryFilter(c) {
+    async function setCategoryFilter(c) {
       state.category = c;
-      refreshAll();
+      await refreshAll();
     }
 
-    function selectAccount(id) {
+    async function selectAccount(id) {
       state.accountId = id;
       toggleMobileSidebar(false);
-      refreshAll();
+      await refreshAll();
+      if (state.tab === 'account-edit') {
+        if (id) {
+          await openAccountModal(id);
+        } else {
+          await switchTab('accounts', true);
+        }
+      }
     }
 
     async function refreshAll() {
-      const qAcc = new URLSearchParams();
-      if (state.platform) qAcc.set('platform', state.platform);
-      if (state.category) qAcc.set('category', state.category);
+      try {
+        const qAcc = new URLSearchParams();
+        if (state.platform) qAcc.set('platform', state.platform);
+        if (state.category) qAcc.set('category', state.category);
 
-      const qPost = new URLSearchParams();
-      if (state.accountId) qPost.set('account_id', state.accountId);
-      if (state.platform) qPost.set('platform', state.platform);
-      if (state.category) qPost.set('category', state.category);
+        const qPost = new URLSearchParams();
+        if (state.accountId) qPost.set('account_id', state.accountId);
+        if (state.platform) qPost.set('platform', state.platform);
+        if (state.category) qPost.set('category', state.category);
 
-      const [overview, accounts, posts, sources, library, schedules] = await Promise.all([
-        api('/api/overview' + (state.accountId ? `?account_id=${state.accountId}` : '')),
-        api('/api/accounts?' + qAcc.toString()),
-        api('/api/posts?' + qPost.toString()),
-        api('/api/sources?' + qPost.toString()),
-        api('/api/library'),
-        api('/api/schedules' + (state.accountId ? `?account_id=${state.accountId}` : '')),
-      ]);
+        const [overview, allAccounts, accounts, posts, sources, library, schedules] = await Promise.all([
+          api('/api/overview' + (state.accountId ? `?account_id=${encodeURIComponent(state.accountId)}` : '')),
+          api('/api/accounts'),
+          api('/api/accounts?' + qAcc.toString()),
+          api('/api/posts?' + qPost.toString()),
+          api('/api/sources?' + qPost.toString()),
+          api('/api/library'),
+          api('/api/schedules' + (state.accountId ? `?account_id=${encodeURIComponent(state.accountId)}` : '')),
+        ]);
 
-      state.accounts = accounts;
-      state.posts = posts;
-      state.sources = sources;
-      state.library = library;
-      state.schedules = schedules;
+        state.allAccounts = allAccounts;
+        state.accounts = accounts;
+        state.posts = posts;
+        state.sources = sources;
+        state.library = library;
+        state.schedules = schedules;
 
-      const catSel = document.getElementById('categoryFilter');
-      catSel.innerHTML = '<option value="">Tüm Kategoriler</option>' +
-        overview.categories.map(c => `<option value="${c}" ${c === state.category ? 'selected' : ''}>${c}</option>`).join('');
+        // Clear selected account if it no longer exists
+        if (state.accountId && !allAccounts.some(a => a.id === state.accountId)) {
+          state.accountId = '';
+        }
 
-      const on = overview.scheduler.enabled;
-      document.getElementById('schedDot').className = `w-1.5 h-1.5 rounded-full ${on ? 'bg-emerald-500' : 'bg-zinc-600'}`;
-      document.getElementById('schedLabel').textContent = on ? 'Aktif' : 'Durdu';
+        const catSel = document.getElementById('categoryFilter');
+        catSel.innerHTML = '<option value="">Tüm Kategoriler</option>' +
+          overview.categories.map(c => `<option value="${esc(c)}" ${c === state.category ? 'selected' : ''}>${esc(c)}</option>`).join('');
 
-      const sel = accounts.find(a => a.id === state.accountId);
-      document.getElementById('activeContext').textContent = sel ? sel.name : 'Tüm Hesaplar';
-      document.getElementById('activeAccEditBtn').classList.toggle('hidden', !sel);
+        const on = overview.scheduler.enabled;
+        document.getElementById('schedDot').className = `w-1.5 h-1.5 rounded-full ${on ? 'bg-emerald-500' : 'bg-zinc-600'}`;
+        document.getElementById('schedLabel').textContent = on ? 'Aktif' : 'Durdu';
 
-      renderSidebar();
-      renderOverview(overview);
-      renderActiveTab();
+        const sel = allAccounts.find(a => a.id === state.accountId);
+        document.getElementById('activeContext').textContent = sel ? sel.name : 'Tüm Hesaplar';
+        document.getElementById('activeAccEditBtn').classList.toggle('hidden', !sel);
+
+        renderSidebar();
+        renderOverview(overview);
+        renderActiveTab();
+      } catch (err) {
+        toast(`Yükleme hatası: ${err.message}`);
+      }
+    }
+
+    function accountNameById(id) {
+      const found = state.allAccounts.find(a => a.id === id);
+      return found ? found.name : id;
     }
 
     function renderSidebar() {
@@ -540,10 +583,10 @@
 
       for (const a of state.accounts) {
         const active = state.accountId === a.id;
-        html += `<button onclick="selectAccount('${a.id}')" class="w-full px-2.5 py-2 rounded-md text-left text-xs flex items-center justify-between gap-2 cursor-pointer ${active ? 'bg-zinc-900 text-zinc-50 font-medium' : 'text-zinc-400 hover:bg-zinc-900/60 hover:text-zinc-200'}">
+        html += `<button onclick="selectAccount('${esc(a.id)}')" class="w-full px-2.5 py-2 rounded-md text-left text-xs flex items-center justify-between gap-2 cursor-pointer ${active ? 'bg-zinc-900 text-zinc-50 font-medium' : 'text-zinc-400 hover:bg-zinc-900/60 hover:text-zinc-200'}">
           <span class="truncate flex items-center gap-2">
             <span class="w-1.5 h-1.5 rounded-full shrink-0 ${a.active ? 'bg-emerald-500' : 'bg-zinc-600'}"></span>
-            <span class="truncate">${a.name}</span>
+            <span class="truncate">${esc(a.name)}</span>
           </span>
           <span class="text-[10px] text-zinc-500 shrink-0">${a.used_today}/${a.daily_limit}</span>
         </button>`;
@@ -558,23 +601,21 @@
         failed: 'border-red-900/80 bg-red-950/60 text-red-400',
         draft: 'border-zinc-800 bg-zinc-900 text-zinc-400',
       };
-      return `<span class="inline-flex rounded px-1.5 py-0.5 text-[11px] border ${map[s] || map.draft}">${s}</span>`;
+      return `<span class="inline-flex rounded px-1.5 py-0.5 text-[11px] border ${map[s] || map.draft}">${esc(s)}</span>`;
     }
 
     function renderPostRow(p) {
-      const acc = state.accounts.find(a => a.id === p.account_id);
-      const caption = `${p.title}\n${p.description}\n${(p.hashtags || []).join(' ')}`;
       return `<tr class="hover:bg-zinc-900/40">
         <td class="px-4 py-2.5 font-medium text-zinc-100 max-w-[260px] truncate">
-          ${p.published_url ? `<a href="${p.published_url}" target="_blank" class="hover:underline">${p.title}</a>` : p.title}
+          ${p.published_url ? `<a href="${esc(p.published_url)}" target="_blank" class="hover:underline">${esc(p.title)}</a>` : esc(p.title)}
         </td>
-        <td class="px-4 py-2.5 text-zinc-400">${acc ? acc.name : p.account_id}</td>
+        <td class="px-4 py-2.5 text-zinc-400">${esc(accountNameById(p.account_id))}</td>
         <td class="px-4 py-2.5">${statusBadge(p.status)}</td>
-        <td class="px-4 py-2.5 text-zinc-400">${p.scheduled_at ? p.scheduled_at.replace('T', ' ').slice(0,16) : '-'}</td>
+        <td class="px-4 py-2.5 text-zinc-400">${p.scheduled_at ? esc(p.scheduled_at.replace('T', ' ').slice(0,16)) : '-'}</td>
         <td class="px-4 py-2.5 text-right space-x-1 whitespace-nowrap">
-          <button class="sh-btn !h-7 !px-2" onclick="publishPostNow('${p.id}', false)">Gönder</button>
-          <button class="sh-btn-ghost !h-7 !px-2" onclick='copyCaption(${JSON.stringify(caption)})'>Kopyala</button>
-          <button class="sh-btn-danger !h-7 !px-2" onclick="deletePost('${p.id}')">Sil</button>
+          <button class="sh-btn !h-7 !px-2" onclick="publishPostNow('${esc(p.id)}', false)">Gönder</button>
+          <button class="sh-btn-ghost !h-7 !px-2" onclick="copyPostCaption('${esc(p.id)}')">Kopyala</button>
+          <button class="sh-btn-danger !h-7 !px-2" onclick="deletePost('${esc(p.id)}')">Sil</button>
         </td>
       </tr>`;
     }
@@ -603,14 +644,17 @@
     }
 
     function renderAccountsTab() {
-      document.getElementById('accountsTable').innerHTML = state.accounts.map(a => `
+      const list = state.accountId
+        ? state.accounts.filter(a => a.id === state.accountId)
+        : state.accounts;
+      document.getElementById('accountsTable').innerHTML = list.map(a => `
         <tr class="hover:bg-zinc-900/40">
           <td class="px-4 py-2.5">
-            <div class="font-medium text-zinc-100">${a.name}</div>
-            <div class="text-[11px] text-zinc-500">${a.handle || '-'}</div>
+            <div class="font-medium text-zinc-100">${esc(a.name)}</div>
+            <div class="text-[11px] text-zinc-500">${esc(a.handle || '-')}</div>
           </td>
-          <td class="px-4 py-2.5"><span class="sh-badge">${a.platform}</span></td>
-          <td class="px-4 py-2.5 text-zinc-400">${a.category}</td>
+          <td class="px-4 py-2.5"><span class="sh-badge">${esc(a.platform)}</span></td>
+          <td class="px-4 py-2.5 text-zinc-400">${esc(a.category)}</td>
           <td class="px-4 py-2.5 text-zinc-400">${a.used_today}/${a.daily_limit}</td>
           <td class="px-4 py-2.5">
             <span class="inline-flex items-center gap-1.5 text-zinc-400">
@@ -619,10 +663,10 @@
             </span>
           </td>
           <td class="px-4 py-2.5 text-right space-x-1 whitespace-nowrap">
-            <button class="sh-btn !h-7 !px-2" onclick="openAccountModal('${a.id}')">Düzenle</button>
-            <button class="sh-btn-ghost !h-7 !px-2" onclick="toggleAccount('${a.id}')">${a.active ? 'Durdur' : 'Aç'}</button>
-            ${a.platform === 'tiktok' ? `<button class="sh-btn !h-7 !px-2" onclick="connectTikTok('${a.id}')">Bağla</button>` : ''}
-            <button class="sh-btn-danger !h-7 !px-2" onclick="deleteAccount('${a.id}')">Sil</button>
+            <button class="sh-btn !h-7 !px-2" onclick="openAccountModal('${esc(a.id)}')">Düzenle</button>
+            <button class="sh-btn-ghost !h-7 !px-2" onclick="toggleAccount('${esc(a.id)}')">${a.active ? 'Durdur' : 'Aç'}</button>
+            ${a.platform === 'tiktok' ? `<button class="sh-btn !h-7 !px-2" onclick="connectTikTok('${esc(a.id)}')">Bağla</button>` : ''}
+            <button class="sh-btn-danger !h-7 !px-2" onclick="deleteAccount('${esc(a.id)}')">Sil</button>
           </td>
         </tr>
       `).join('') || '<tr><td colspan="6" class="px-4 py-6 text-center text-zinc-500">Hesap yok</td></tr>';
@@ -631,22 +675,22 @@
     function renderLibraryTab() {
       document.getElementById('sourcesTable').innerHTML = state.sources.map(s => `
         <tr class="hover:bg-zinc-900/40">
-          <td class="px-4 py-2.5 font-medium">${s.title}</td>
-          <td class="px-4 py-2.5"><span class="sh-badge">${s.category}</span></td>
-          <td class="px-4 py-2.5 text-zinc-400 max-w-[280px] truncate"><a href="${s.url}" target="_blank" class="hover:underline">${s.url}</a></td>
-          <td class="px-4 py-2.5 text-right"><button class="sh-btn-danger !h-7 !px-2" onclick="deleteSource('${s.id}')">Sil</button></td>
+          <td class="px-4 py-2.5 font-medium">${esc(s.title)}</td>
+          <td class="px-4 py-2.5"><span class="sh-badge">${esc(s.category)}</span></td>
+          <td class="px-4 py-2.5 text-zinc-400 max-w-[280px] truncate"><a href="${esc(s.url)}" target="_blank" class="hover:underline">${esc(s.url)}</a></td>
+          <td class="px-4 py-2.5 text-right"><button class="sh-btn-danger !h-7 !px-2" onclick="deleteSource('${esc(s.id)}')">Sil</button></td>
         </tr>
       `).join('') || '<tr><td colspan="4" class="px-4 py-6 text-center text-zinc-500">Kaynak yok</td></tr>';
 
-      document.getElementById('libraryGrid').innerHTML = state.library.slice(0, 18).map(item => `
+      document.getElementById('libraryGrid').innerHTML = state.library.slice(0, 18).map((item, idx) => `
         <div class="sh-card overflow-hidden flex flex-col">
           ${item.clip_id ? `<video class="w-full h-56 bg-black object-contain" controls preload="metadata" src="/api/media/clip/${item.clip_id}"></video>` : ''}
           <div class="p-3 flex items-center justify-between gap-2 border-t border-zinc-800">
             <div class="min-w-0">
-              <div class="text-xs font-medium truncate">${item.title}</div>
+              <div class="text-xs font-medium truncate">${esc(item.title)}</div>
               <div class="text-[11px] text-zinc-500">${item.duration_sec}s</div>
             </div>
-            <button class="sh-btn-primary !h-7 !px-2.5 shrink-0" onclick='assignLibraryClip(${JSON.stringify(item).replace(/'/g, "&#39;")})'>Ata</button>
+            <button class="sh-btn-primary !h-7 !px-2.5 shrink-0" onclick="assignLibraryClip(${idx})">Ata</button>
           </div>
         </div>
       `).join('') || '<div class="text-xs text-zinc-500">Klip yok</div>';
@@ -680,21 +724,20 @@
         const items = state.posts.filter(p => (p.scheduled_at || p.published_at || '').startsWith(key));
         html += `<div class="min-h-[82px] rounded-md border ${key === today ? 'border-zinc-400' : 'border-zinc-800'} bg-zinc-950 p-1.5 space-y-1">
           <div class="text-[11px] text-zinc-500 font-medium">${d}</div>
-          ${items.map(p => `<div onclick="switchTab('posts')" class="text-[10px] px-1.5 py-0.5 rounded truncate cursor-pointer ${p.status === 'published' ? 'bg-emerald-950 text-emerald-300' : 'bg-zinc-800 text-zinc-200'}">${(p.scheduled_at || '').slice(11,16)} ${p.title}</div>`).join('')}
+          ${items.map(p => `<div onclick="switchTab('posts')" class="text-[10px] px-1.5 py-0.5 rounded truncate cursor-pointer ${p.status === 'published' ? 'bg-emerald-950 text-emerald-300' : 'bg-zinc-800 text-zinc-200'}">${esc((p.scheduled_at || '').slice(11,16))} ${esc(p.title)}</div>`).join('')}
         </div>`;
       }
       document.getElementById('calendarGrid').innerHTML = html;
 
-      document.getElementById('schedulesTable').innerHTML = state.schedules.map(s => {
-        const acc = state.accounts.find(a => a.id === s.account_id);
-        return `<tr class="hover:bg-zinc-900/40">
-          <td class="px-4 py-2.5 font-medium">${s.name}</td>
-          <td class="px-4 py-2.5 text-zinc-400">${acc ? acc.name : s.account_id}</td>
-          <td class="px-4 py-2.5"><span class="sh-badge">${s.times_hhmm.join(', ')}</span></td>
-          <td class="px-4 py-2.5 text-zinc-500">${s.last_triggered_slot || '-'}</td>
-          <td class="px-4 py-2.5 text-right"><button class="sh-btn-danger !h-7 !px-2" onclick="deleteSchedule('${s.id}')">Sil</button></td>
-        </tr>`;
-      }).join('') || '<tr><td colspan="5" class="px-4 py-6 text-center text-zinc-500">Kural yok</td></tr>';
+      document.getElementById('schedulesTable').innerHTML = state.schedules.map(s => `
+        <tr class="hover:bg-zinc-900/40">
+          <td class="px-4 py-2.5 font-medium">${esc(s.name)}</td>
+          <td class="px-4 py-2.5 text-zinc-400">${esc(accountNameById(s.account_id))}</td>
+          <td class="px-4 py-2.5"><span class="sh-badge">${esc(s.times_hhmm.join(', '))}</span></td>
+          <td class="px-4 py-2.5 text-zinc-500">${esc(s.last_triggered_slot || '-')}</td>
+          <td class="px-4 py-2.5 text-right"><button class="sh-btn-danger !h-7 !px-2" onclick="deleteSchedule('${esc(s.id)}')">Sil</button></td>
+        </tr>
+      `).join('') || '<tr><td colspan="5" class="px-4 py-6 text-center text-zinc-500">Kural yok</td></tr>';
     }
 
     function syncPlatformFields() {
@@ -706,143 +749,192 @@
     async function testAccountConnection(id) {
       if (!id) return;
       try {
-        const res = await api(`/api/accounts/${id}/test`, { method: 'POST' });
+        const res = await api(`/api/accounts/${encodeURIComponent(id)}/test`, { method: 'POST' });
         toast(`Bağlantı OK: ${res.profile}`);
       } catch (err) { toast(`Bağlantı Hatası: ${err.message}`); }
     }
 
     async function openAccountModal(id = '') {
-      document.getElementById('accId').value = id;
-      const delBtn = document.getElementById('accPageDeleteBtn');
-      const testBtn = document.getElementById('accPageTestBtn');
-      const connBtn = document.getElementById('accPageConnectBtn');
-      const tokBadge = document.getElementById('accTokenStatus');
+      try {
+        document.getElementById('accId').value = id;
+        const delBtn = document.getElementById('accPageDeleteBtn');
+        const testBtn = document.getElementById('accPageTestBtn');
+        const connBtn = document.getElementById('accPageConnectBtn');
+        const tokBadge = document.getElementById('accTokenStatus');
 
-      if (id) {
-        const a = await api(`/api/accounts/${id}`);
-        document.getElementById('accPageTitle').textContent = a.name;
-        document.getElementById('accName').value = a.name;
-        document.getElementById('accHandle').value = a.handle || '';
-        document.getElementById('accPlatform').value = a.platform;
-        document.getElementById('accCategory').value = a.category;
-        document.getElementById('accLanguage').value = a.language;
-        document.getElementById('accStyle').value = a.content_style;
-        document.getElementById('accLimit').value = a.daily_limit;
-        document.getElementById('accActive').value = String(a.active);
-        document.getElementById('accNotes').value = a.notes || '';
-        document.getElementById('accMode').value = a.platform === 'tiktok' ? (a.credentials.mode || 'inbox') : (a.credentials.privacy || 'private');
-        document.getElementById('accClientKey').value = a.credentials.client_key || '';
-        document.getElementById('accClientSecret').value = '';
-        document.getElementById('accClientSecret').placeholder = a.credentials.client_secret_masked ? `Kayıtlı (${a.credentials.client_secret_masked})` : 'Yeni değer girin';
-        document.getElementById('accPublicKey').value = a.credentials.public_key || '';
-        document.getElementById('accApiKey').value = '';
-        document.getElementById('accApiKey').placeholder = a.credentials.api_key_masked ? `Kayıtlı (${a.credentials.api_key_masked})` : 'Opsiyonel';
-        document.getElementById('accScopes').value = a.credentials.scopes || '';
-        document.getElementById('accRedirect').value = a.credentials.redirect_uri || '';
-        document.getElementById('accTokenPath').value = a.credentials.token_path || '';
-        document.getElementById('accSecretsPath').value = a.credentials.client_secrets_path || '';
-        delBtn.classList.remove('hidden');
-        testBtn.classList.remove('hidden');
-        connBtn.classList.toggle('hidden', a.platform !== 'tiktok');
-        tokBadge.textContent = a.token_connected ? 'Token: Bağlı' : 'Token: Bağlı Değil';
-      } else {
-        document.getElementById('accPageTitle').textContent = 'Yeni Hesap';
-        ['accName','accHandle','accNotes','accClientKey','accClientSecret','accPublicKey','accApiKey','accTokenPath','accSecretsPath'].forEach(k => document.getElementById(k).value = '');
-        document.getElementById('accClientSecret').placeholder = 'Yeni değer girin';
-        document.getElementById('accApiKey').placeholder = 'Opsiyonel';
-        document.getElementById('accActive').value = 'true';
-        document.getElementById('accScopes').value = 'user.info.basic,video.upload';
-        delBtn.classList.add('hidden');
-        testBtn.classList.add('hidden');
-        connBtn.classList.add('hidden');
-        tokBadge.textContent = 'Token: Yeni';
+        if (id) {
+          const a = await api(`/api/accounts/${encodeURIComponent(id)}`);
+          document.getElementById('accPageTitle').textContent = a.name;
+          document.getElementById('accName').value = a.name;
+          document.getElementById('accHandle').value = a.handle || '';
+          document.getElementById('accPlatform').value = a.platform;
+          document.getElementById('accCategory').value = a.category;
+          document.getElementById('accLanguage').value = a.language;
+          document.getElementById('accStyle').value = a.content_style;
+          document.getElementById('accLimit').value = a.daily_limit;
+          document.getElementById('accActive').value = String(a.active);
+          document.getElementById('accNotes').value = a.notes || '';
+          document.getElementById('accMode').value = a.platform === 'tiktok' ? (a.credentials.mode || 'inbox') : (a.credentials.privacy || 'private');
+          document.getElementById('accClientKey').value = a.credentials.client_key || '';
+          document.getElementById('accClientSecret').value = '';
+          document.getElementById('accClientSecret').placeholder = a.credentials.client_secret_masked ? `Kayıtlı (${a.credentials.client_secret_masked})` : 'Yeni değer girin';
+          document.getElementById('accPublicKey').value = a.credentials.public_key || '';
+          document.getElementById('accApiKey').value = '';
+          document.getElementById('accApiKey').placeholder = a.credentials.api_key_masked ? `Kayıtlı (${a.credentials.api_key_masked})` : 'Opsiyonel';
+          document.getElementById('accScopes').value = a.credentials.scopes || '';
+          document.getElementById('accRedirect').value = a.credentials.redirect_uri || '';
+          document.getElementById('accTokenPath').value = a.credentials.token_path || '';
+          document.getElementById('accSecretsPath').value = a.credentials.client_secrets_path || '';
+          delBtn.classList.remove('hidden');
+          testBtn.classList.remove('hidden');
+          connBtn.classList.toggle('hidden', a.platform !== 'tiktok');
+          tokBadge.textContent = a.token_connected ? 'Token: Bağlı' : 'Token: Bağlı Değil';
+        } else {
+          document.getElementById('accPageTitle').textContent = 'Yeni Hesap';
+          ['accName','accHandle','accNotes','accClientKey','accClientSecret','accPublicKey','accApiKey','accTokenPath','accSecretsPath'].forEach(k => document.getElementById(k).value = '');
+          document.getElementById('accPlatform').value = 'tiktok';
+          document.getElementById('accCategory').value = 'gaming';
+          document.getElementById('accLimit').value = 4;
+          document.getElementById('accMode').value = 'inbox';
+          document.getElementById('accClientSecret').placeholder = 'Yeni değer girin';
+          document.getElementById('accApiKey').placeholder = 'Opsiyonel';
+          document.getElementById('accActive').value = 'true';
+          document.getElementById('accScopes').value = 'user.info.basic,video.upload';
+          document.getElementById('accRedirect').value = 'https://sametturel.github.io/ClippingStudio/callback.html';
+          delBtn.classList.add('hidden');
+          testBtn.classList.add('hidden');
+          connBtn.classList.add('hidden');
+          tokBadge.textContent = 'Token: Yeni';
+        }
+        syncPlatformFields();
+        toggleMobileSidebar(false);
+        await switchTab('account-edit', true);
+      } catch (err) {
+        toast(`Hesap açılamadı: ${err.message}`);
       }
-      syncPlatformFields();
-      toggleMobileSidebar(false);
-      switchTab('account-edit');
     }
 
     async function saveAccount(e) {
       e.preventDefault();
-      const id = document.getElementById('accId').value;
-      const platform = document.getElementById('accPlatform').value;
-      const modeVal = document.getElementById('accMode').value;
-      const payload = {
-        name: document.getElementById('accName').value,
-        handle: document.getElementById('accHandle').value,
-        platform,
-        category: document.getElementById('accCategory').value || 'gaming',
-        language: document.getElementById('accLanguage').value,
-        content_style: document.getElementById('accStyle').value,
-        daily_limit: Number(document.getElementById('accLimit').value || 4),
-        active: document.getElementById('accActive').value === 'true',
-        notes: document.getElementById('accNotes').value,
-        credentials: {
-          client_key: document.getElementById('accClientKey').value,
-          client_secret: document.getElementById('accClientSecret').value,
-          public_key: document.getElementById('accPublicKey').value,
-          api_key: document.getElementById('accApiKey').value,
-          scopes: document.getElementById('accScopes').value,
-          redirect_uri: document.getElementById('accRedirect').value,
-          token_path: document.getElementById('accTokenPath').value,
-          client_secrets_path: document.getElementById('accSecretsPath').value,
-          mode: platform === 'tiktok' ? modeVal : 'inbox',
-          privacy: platform === 'youtube' ? modeVal : 'private',
-        }
-      };
-      await api(id ? `/api/accounts/${id}` : '/api/accounts', { method: id ? 'PUT' : 'POST', body: JSON.stringify(payload) });
-      toast('Kaydedildi');
-      switchTab('accounts');
-      refreshAll();
+      try {
+        const id = document.getElementById('accId').value;
+        const platform = document.getElementById('accPlatform').value;
+        const modeVal = document.getElementById('accMode').value;
+        const payload = {
+          name: document.getElementById('accName').value,
+          handle: document.getElementById('accHandle').value,
+          platform,
+          category: document.getElementById('accCategory').value || 'gaming',
+          language: document.getElementById('accLanguage').value,
+          content_style: document.getElementById('accStyle').value,
+          daily_limit: Number(document.getElementById('accLimit').value || 4),
+          active: document.getElementById('accActive').value === 'true',
+          notes: document.getElementById('accNotes').value,
+          credentials: {
+            client_key: document.getElementById('accClientKey').value,
+            client_secret: document.getElementById('accClientSecret').value,
+            public_key: document.getElementById('accPublicKey').value,
+            api_key: document.getElementById('accApiKey').value,
+            scopes: document.getElementById('accScopes').value,
+            redirect_uri: document.getElementById('accRedirect').value,
+            token_path: document.getElementById('accTokenPath').value,
+            client_secrets_path: document.getElementById('accSecretsPath').value,
+            mode: platform === 'tiktok' ? modeVal : '',
+            privacy: platform === 'youtube' ? modeVal : 'private',
+          }
+        };
+        await api(id ? `/api/accounts/${encodeURIComponent(id)}` : '/api/accounts', {
+          method: id ? 'PUT' : 'POST',
+          body: JSON.stringify(payload),
+        });
+        toast('Hesap kaydedildi');
+        await switchTab('accounts');
+      } catch (err) {
+        toast(`Kaydetme hatası: ${err.message}`);
+      }
     }
 
-    async function toggleAccount(id) { await api(`/api/accounts/${id}/toggle`, { method: 'POST' }); refreshAll(); }
+    async function toggleAccount(id) {
+      try {
+        await api(`/api/accounts/${encodeURIComponent(id)}/toggle`, { method: 'POST' });
+        await refreshAll();
+      } catch (err) { toast(err.message); }
+    }
+
     async function deleteAccount(id) {
       if (!confirm('Hesap silinsin mi?')) return;
-      await api(`/api/accounts/${id}`, { method: 'DELETE' });
-      if (state.accountId === id) state.accountId = '';
-      toast('Silindi');
-      refreshAll();
+      try {
+        await api(`/api/accounts/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        if (state.accountId === id) state.accountId = '';
+        toast('Hesap silindi');
+        await switchTab('accounts');
+      } catch (err) { toast(err.message); }
     }
 
     async function connectTikTok(id) {
       try {
-        const { auth_url } = await api(`/api/accounts/${id}/oauth-url`);
+        const { auth_url } = await api(`/api/accounts/${encodeURIComponent(id)}/oauth-url`);
         window.open(auth_url, '_blank');
         const code = prompt('Callback sayfasındaki code:');
         if (!code) return;
-        await api(`/api/accounts/${id}/oauth-complete`, { method: 'POST', body: JSON.stringify({ code }) });
-        toast('Bağlandı');
-        refreshAll();
+        await api(`/api/accounts/${encodeURIComponent(id)}/oauth-complete`, {
+          method: 'POST',
+          body: JSON.stringify({ code }),
+        });
+        toast('TikTok hesabı bağlandı');
+        await refreshAll();
       } catch (err) { toast(err.message); }
     }
 
     function _fillAcc(selectId, allowAll = false) {
       document.getElementById(selectId).innerHTML = (allowAll ? '<option value="">Tümü</option>' : '') +
-        state.accounts.map(a => `<option value="${a.id}" ${a.id === state.accountId ? 'selected' : ''}>${a.name}</option>`).join('');
+        state.allAccounts.map(a => `<option value="${esc(a.id)}" ${a.id === state.accountId ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
     }
 
-    function openSourceModal() { _fillAcc('srcAccountSelect', true); document.getElementById('sourceModal').showModal(); }
+    function openSourceModal() {
+      _fillAcc('srcAccountSelect', true);
+      document.getElementById('srcTitle').value = '';
+      document.getElementById('srcUrl').value = '';
+      document.getElementById('sourceModal').showModal();
+    }
+
     async function saveSource(e) {
       e.preventDefault();
-      const accId = document.getElementById('srcAccountSelect').value;
-      await api('/api/sources', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: document.getElementById('srcTitle').value,
-          url: document.getElementById('srcUrl').value,
-          category: document.getElementById('srcCategory').value || 'gaming',
-          account_ids: accId ? [accId] : [],
-        }),
-      });
-      document.getElementById('sourceModal').close();
-      toast('Kaydedildi');
-      refreshAll();
+      try {
+        const accId = document.getElementById('srcAccountSelect').value;
+        await api('/api/sources', {
+          method: 'POST',
+          body: JSON.stringify({
+            title: document.getElementById('srcTitle').value,
+            url: document.getElementById('srcUrl').value,
+            category: document.getElementById('srcCategory').value || 'gaming',
+            account_ids: accId ? [accId] : [],
+          }),
+        });
+        document.getElementById('sourceModal').close();
+        toast('Kaynak eklendi');
+        await refreshAll();
+      } catch (err) { toast(err.message); }
     }
-    async function deleteSource(id) { await api(`/api/sources/${id}`, { method: 'DELETE' }); refreshAll(); }
 
-    function openPostModal() { _fillAcc('postAccountId', false); document.getElementById('postClipId').value = ''; document.getElementById('postModal').showModal(); }
-    function assignLibraryClip(item) {
+    async function deleteSource(id) {
+      try {
+        await api(`/api/sources/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        await refreshAll();
+      } catch (err) { toast(err.message); }
+    }
+
+    function openPostModal() {
+      _fillAcc('postAccountId', false);
+      ['postClipId', 'postVideoPath', 'postTitle', 'postDesc', 'postTags', 'postScheduledAt'].forEach(
+        k => { document.getElementById(k).value = ''; }
+      );
+      document.getElementById('postModal').showModal();
+    }
+
+    function assignLibraryClip(idx) {
+      const item = state.library[idx];
+      if (!item) return;
       _fillAcc('postAccountId', false);
       document.getElementById('postClipId').value = item.clip_id || '';
       document.getElementById('postVideoPath').value = item.video_path || '';
@@ -852,61 +944,99 @@
       document.getElementById('postScheduledAt').value = '';
       document.getElementById('postModal').showModal();
     }
+
     async function savePost(e) {
       e.preventDefault();
-      const sched = document.getElementById('postScheduledAt').value;
-      const clipId = document.getElementById('postClipId').value;
-      await api('/api/posts', {
-        method: 'POST',
-        body: JSON.stringify({
-          account_id: document.getElementById('postAccountId').value,
-          clip_id: clipId ? Number(clipId) : null,
-          video_path: document.getElementById('postVideoPath').value,
-          title: document.getElementById('postTitle').value,
-          description: document.getElementById('postDesc').value,
-          hashtags: document.getElementById('postTags').value.split(/\s+/).filter(Boolean),
-          scheduled_at: sched || null,
-          status: sched ? 'scheduled' : 'draft',
-        }),
-      });
-      document.getElementById('postModal').close();
-      toast('Kaydedildi');
-      refreshAll();
-    }
-    async function publishPostNow(id, dryRun) {
       try {
-        await api(`/api/posts/${id}/publish-now?dry_run=${dryRun}`, { method: 'POST' });
-        toast('Gönderildi');
-        refreshAll();
+        const sched = document.getElementById('postScheduledAt').value;
+        const clipId = document.getElementById('postClipId').value;
+        await api('/api/posts', {
+          method: 'POST',
+          body: JSON.stringify({
+            account_id: document.getElementById('postAccountId').value,
+            clip_id: clipId ? Number(clipId) : null,
+            video_path: document.getElementById('postVideoPath').value,
+            title: document.getElementById('postTitle').value,
+            description: document.getElementById('postDesc').value,
+            hashtags: document.getElementById('postTags').value.split(/\s+/).filter(Boolean),
+            scheduled_at: sched || null,
+            status: sched ? 'scheduled' : 'draft',
+          }),
+        });
+        document.getElementById('postModal').close();
+        toast('Paylaşım kaydedildi');
+        await refreshAll();
       } catch (err) { toast(err.message); }
     }
-    async function deletePost(id) { await api(`/api/posts/${id}`, { method: 'DELETE' }); refreshAll(); }
-    function copyCaption(text) { navigator.clipboard.writeText(text); toast('Kopyalandı'); }
 
-    function openScheduleModal() { _fillAcc('schAccountId', false); document.getElementById('scheduleModal').showModal(); }
+    async function publishPostNow(id, dryRun) {
+      try {
+        await api(`/api/posts/${encodeURIComponent(id)}/publish-now?dry_run=${dryRun}`, { method: 'POST' });
+        toast('Gönderildi');
+        await refreshAll();
+      } catch (err) { toast(err.message); }
+    }
+
+    async function deletePost(id) {
+      try {
+        await api(`/api/posts/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        await refreshAll();
+      } catch (err) { toast(err.message); }
+    }
+
+    function copyPostCaption(postId) {
+      const p = state.posts.find(x => x.id === postId);
+      if (!p) return;
+      const text = `${p.title}\n${p.description || ''}\n${(p.hashtags || []).join(' ')}`.trim();
+      navigator.clipboard.writeText(text);
+      toast('Açıklama kopyalandı');
+    }
+
+    function openScheduleModal() {
+      _fillAcc('schAccountId', false);
+      document.getElementById('scheduleModal').showModal();
+    }
+
     async function saveSchedule(e) {
       e.preventDefault();
-      const times = document.getElementById('schTimes').value.split(',').map(s => s.trim()).filter(Boolean);
-      await api('/api/schedules', {
-        method: 'POST',
-        body: JSON.stringify({
-          account_id: document.getElementById('schAccountId').value,
-          name: document.getElementById('schName').value,
-          times_hhmm: times,
-          enabled: true,
-          auto_pick_drafts: true,
-        }),
-      });
-      document.getElementById('scheduleModal').close();
-      toast('Kaydedildi');
-      refreshAll();
+      try {
+        const times = document.getElementById('schTimes').value.split(',').map(s => s.trim()).filter(Boolean);
+        await api('/api/schedules', {
+          method: 'POST',
+          body: JSON.stringify({
+            account_id: document.getElementById('schAccountId').value,
+            name: document.getElementById('schName').value,
+            times_hhmm: times,
+            enabled: true,
+            auto_pick_drafts: true,
+          }),
+        });
+        document.getElementById('scheduleModal').close();
+        toast('Kural kaydedildi');
+        await refreshAll();
+      } catch (err) { toast(err.message); }
     }
-    async function deleteSchedule(id) { await api(`/api/schedules/${id}`, { method: 'DELETE' }); refreshAll(); }
-    async function toggleScheduler() { await api('/api/scheduler/toggle', { method: 'POST' }); refreshAll(); }
+
+    async function deleteSchedule(id) {
+      try {
+        await api(`/api/schedules/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        await refreshAll();
+      } catch (err) { toast(err.message); }
+    }
+
+    async function toggleScheduler() {
+      try {
+        await api('/api/scheduler/toggle', { method: 'POST' });
+        await refreshAll();
+      } catch (err) { toast(err.message); }
+    }
+
     async function runSchedulerNow() {
-      const res = await api('/api/scheduler/run-now', { method: 'POST' });
-      toast(`Yayınlanan: ${res.result.published}`);
-      refreshAll();
+      try {
+        const res = await api('/api/scheduler/run-now', { method: 'POST' });
+        toast(`Yayınlanan: ${res.result.published}`);
+        await refreshAll();
+      } catch (err) { toast(err.message); }
     }
 
     refreshAll();
