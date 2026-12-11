@@ -188,6 +188,14 @@ def create_studio_app(
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    @app.post("/api/accounts/{account_id}/youtube-oauth")
+    def connect_youtube_account(account_id: str) -> dict:
+        try:
+            token_path = publisher.run_youtube_oauth(account_id)
+            return {"connected": True, "token_path": token_path}
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     @app.post("/api/accounts/{account_id}/test")
     def test_account_connection(account_id: str) -> dict:
         import httpx

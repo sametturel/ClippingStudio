@@ -91,6 +91,15 @@ class MultiAccountPublisher:
         self._pkce_verifiers.pop(account_id, None)
         return str(self._settings_for_account(account).tiktok_token_path)
 
+    def run_youtube_oauth(self, account_id: str) -> str:
+        account = self.store.get_account(account_id)
+        if not account or account.platform != Platform.YOUTUBE:
+            raise ValueError(f"YouTube account '{account_id}' not found")
+        acc_settings = self._settings_for_account(account)
+        yt = YouTubePublisher(acc_settings, self.db)
+        token_path = yt.authenticate()
+        return str(token_path)
+
     def publish_post(self, post_id: str, dry_run: bool = False) -> ScheduledPost:
         post = self.store.get_post(post_id)
         if post is None:

@@ -184,6 +184,7 @@
             <div class="flex items-center gap-2">
               <button type="button" id="accPageTestBtn" class="sh-btn hidden" onclick="testAccountConnection(document.getElementById('accId').value)">Bağlantıyı Test Et</button>
               <button type="button" id="accPageConnectBtn" class="sh-btn hidden" onclick="connectTikTok(document.getElementById('accId').value)">TikTok OAuth Bağla</button>
+              <button type="button" id="accPageYtConnectBtn" class="sh-btn hidden" onclick="connectYouTube(document.getElementById('accId').value)">YouTube OAuth Bağla</button>
               <button type="button" id="accPageDeleteBtn" class="sh-btn-danger hidden" onclick="deleteAccount(document.getElementById('accId').value)">Sil</button>
             </div>
           </div>
@@ -666,6 +667,7 @@
             <button class="sh-btn !h-7 !px-2" onclick="openAccountModal('${esc(a.id)}')">Düzenle</button>
             <button class="sh-btn-ghost !h-7 !px-2" onclick="toggleAccount('${esc(a.id)}')">${a.active ? 'Durdur' : 'Aç'}</button>
             ${a.platform === 'tiktok' ? `<button class="sh-btn !h-7 !px-2" onclick="connectTikTok('${esc(a.id)}')">Bağla</button>` : ''}
+            ${a.platform === 'youtube' ? `<button class="sh-btn !h-7 !px-2" onclick="connectYouTube('${esc(a.id)}')">Bağla</button>` : ''}
             <button class="sh-btn-danger !h-7 !px-2" onclick="deleteAccount('${esc(a.id)}')">Sil</button>
           </td>
         </tr>
@@ -742,8 +744,10 @@
 
     function syncPlatformFields() {
       const p = document.getElementById('accPlatform').value;
+      const hasId = Boolean(document.getElementById('accId').value);
       document.getElementById('ytSecretsWrap').classList.toggle('hidden', p !== 'youtube');
-      document.getElementById('accPageConnectBtn').classList.toggle('hidden', p !== 'tiktok' || !document.getElementById('accId').value);
+      document.getElementById('accPageConnectBtn').classList.toggle('hidden', p !== 'tiktok' || !hasId);
+      document.getElementById('accPageYtConnectBtn').classList.toggle('hidden', p !== 'youtube' || !hasId);
     }
 
     async function testAccountConnection(id) {
@@ -882,6 +886,15 @@
           body: JSON.stringify({ code }),
         });
         toast('TikTok hesabı bağlandı');
+        await refreshAll();
+      } catch (err) { toast(err.message); }
+    }
+
+    async function connectYouTube(id) {
+      try {
+        toast('Tarayıcıda Google OAuth ekranı açılıyor...');
+        await api(`/api/accounts/${encodeURIComponent(id)}/youtube-oauth`, { method: 'POST' });
+        toast('YouTube hesabı bağlandı');
         await refreshAll();
       } catch (err) { toast(err.message); }
     }
