@@ -61,7 +61,7 @@ class JsonStudioStore:
     # ── Bootstrap existing local env accounts once ─────────────────────────
 
     def bootstrap_defaults(self, settings: Settings) -> None:
-        """Seed initial TikTok & YouTube accounts from .env if accounts.json is empty."""
+        """Seed initial TikTok & YouTube accounts from .env and secrets/ if accounts.json is empty."""
         if self.list_accounts():
             return
 
@@ -70,15 +70,15 @@ class JsonStudioStore:
             seeded.append(
                 Account(
                     id="acc_tiktok_gaming_main",
-                    name="TikTok Gaming TR (Ana)",
-                    handle="@tiktok_gaming",
+                    name="ClippingStudio (TikTok)",
+                    handle="@ClippingStudio",
                     platform=Platform.TIKTOK,
                     category="gaming",
                     language="tr",
                     content_style="action_gaming",
                     daily_limit=settings.tiktok_daily_upload_limit,
                     active=True,
-                    notes="Mevcut Sandbox / Content Posting API hesabı (.env üzerinden aktarıldı).",
+                    notes="Bağlı TikTok Content Posting API hesabı.",
                     credentials=AccountCredentials(
                         client_key=settings.tiktok_client_key,
                         client_secret=settings.tiktok_client_secret,
@@ -86,11 +86,23 @@ class JsonStudioStore:
                         token_path=str(settings.tiktok_token_path),
                         scopes=settings.tiktok_scopes,
                         mode=settings.tiktok_mode,
+                        privacy="",
                     ),
                 )
             )
 
-        if Path(settings.youtube_client_secrets).exists() or Path(settings.youtube_token_path).exists():
+        yt_secrets = Path(settings.youtube_client_secrets)
+        if yt_secrets.exists() or Path(settings.youtube_token_path).exists():
+            yt_client_id = ""
+            yt_client_secret = ""
+            if yt_secrets.exists():
+                try:
+                    raw_yt = json.loads(yt_secrets.read_text(encoding="utf-8"))
+                    block = raw_yt.get("web") or raw_yt.get("installed") or {}
+                    yt_client_id = str(block.get("client_id") or "")
+                    yt_client_secret = str(block.get("client_secret") or "")
+                except Exception:
+                    pass
             seeded.append(
                 Account(
                     id="acc_youtube_crea_tubes",
@@ -102,10 +114,15 @@ class JsonStudioStore:
                     content_style="action_gaming",
                     daily_limit=6,
                     active=True,
-                    notes="Mevcut YouTube Shorts OAuth hesabı (varsayılan gizli/taslak yükleme).",
+                    notes="Bağlı YouTube Data API v3 hesabı.",
                     credentials=AccountCredentials(
+                        client_key=yt_client_id,
+                        client_secret=yt_client_secret,
+                        redirect_uri=f"http://localhost:{settings.youtube_oauth_port}/",
                         client_secrets_path=str(settings.youtube_client_secrets),
                         token_path=str(settings.youtube_token_path),
+                        scopes="https://www.googleapis.com/auth/youtube.upload",
+                        mode="",
                         privacy="private",
                     ),
                 )

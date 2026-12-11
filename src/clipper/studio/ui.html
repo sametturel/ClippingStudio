@@ -182,6 +182,7 @@
               <h2 id="accPageTitle" class="text-sm font-semibold">Hesap Ayarları</h2>
             </div>
             <div class="flex items-center gap-2">
+              <button type="button" id="accPageTestBtn" class="sh-btn hidden" onclick="testAccountConnection(document.getElementById('accId').value)">Bağlantıyı Test Et</button>
               <button type="button" id="accPageConnectBtn" class="sh-btn hidden" onclick="connectTikTok(document.getElementById('accId').value)">TikTok OAuth Bağla</button>
               <button type="button" id="accPageDeleteBtn" class="sh-btn-danger hidden" onclick="deleteAccount(document.getElementById('accId').value)">Sil</button>
             </div>
@@ -197,7 +198,7 @@
                 <div><label class="sh-label">Handle</label><input id="accHandle" class="sh-input" placeholder="@" /></div>
                 <div>
                   <label class="sh-label">Platform</label>
-                  <select id="accPlatform" class="sh-input">
+                  <select id="accPlatform" class="sh-input" onchange="syncPlatformFields()">
                     <option value="tiktok">TikTok</option>
                     <option value="youtube">YouTube</option>
                     <option value="instagram">Instagram</option>
@@ -252,7 +253,7 @@
                 <div><label class="sh-label">Scopes</label><input id="accScopes" class="sh-input" value="user.info.basic,video.upload" /></div>
                 <div><label class="sh-label">Redirect URI</label><input id="accRedirect" class="sh-input" value="https://sametturel.github.io/ClippingStudio/callback.html" /></div>
                 <div><label class="sh-label">Token Dosya Yolu</label><input id="accTokenPath" class="sh-input" placeholder="./secrets/tiktok_acc_token.json" /></div>
-                <div><label class="sh-label">YouTube Client Secrets Yolu</label><input id="accSecretsPath" class="sh-input" placeholder="./secrets/client_secrets.json" /></div>
+                <div id="ytSecretsWrap"><label class="sh-label">YouTube Client Secrets Yolu</label><input id="accSecretsPath" class="sh-input" placeholder="./secrets/client_secrets.json" /></div>
               </div>
             </div>
 
@@ -696,9 +697,24 @@
       }).join('') || '<tr><td colspan="5" class="px-4 py-6 text-center text-zinc-500">Kural yok</td></tr>';
     }
 
+    function syncPlatformFields() {
+      const p = document.getElementById('accPlatform').value;
+      document.getElementById('ytSecretsWrap').classList.toggle('hidden', p !== 'youtube');
+      document.getElementById('accPageConnectBtn').classList.toggle('hidden', p !== 'tiktok' || !document.getElementById('accId').value);
+    }
+
+    async function testAccountConnection(id) {
+      if (!id) return;
+      try {
+        const res = await api(`/api/accounts/${id}/test`, { method: 'POST' });
+        toast(`Bağlantı OK: ${res.profile}`);
+      } catch (err) { toast(`Bağlantı Hatası: ${err.message}`); }
+    }
+
     async function openAccountModal(id = '') {
       document.getElementById('accId').value = id;
       const delBtn = document.getElementById('accPageDeleteBtn');
+      const testBtn = document.getElementById('accPageTestBtn');
       const connBtn = document.getElementById('accPageConnectBtn');
       const tokBadge = document.getElementById('accTokenStatus');
 
@@ -714,27 +730,34 @@
         document.getElementById('accLimit').value = a.daily_limit;
         document.getElementById('accActive').value = String(a.active);
         document.getElementById('accNotes').value = a.notes || '';
-        document.getElementById('accMode').value = a.platform === 'tiktok' ? a.credentials.mode : a.credentials.privacy;
+        document.getElementById('accMode').value = a.platform === 'tiktok' ? (a.credentials.mode || 'inbox') : (a.credentials.privacy || 'private');
         document.getElementById('accClientKey').value = a.credentials.client_key || '';
         document.getElementById('accClientSecret').value = '';
+        document.getElementById('accClientSecret').placeholder = a.credentials.client_secret_masked ? `Kayıtlı (${a.credentials.client_secret_masked})` : 'Yeni değer girin';
         document.getElementById('accPublicKey').value = a.credentials.public_key || '';
         document.getElementById('accApiKey').value = '';
-        document.getElementById('accScopes').value = a.credentials.scopes || 'user.info.basic,video.upload';
+        document.getElementById('accApiKey').placeholder = a.credentials.api_key_masked ? `Kayıtlı (${a.credentials.api_key_masked})` : 'Opsiyonel';
+        document.getElementById('accScopes').value = a.credentials.scopes || '';
         document.getElementById('accRedirect').value = a.credentials.redirect_uri || '';
         document.getElementById('accTokenPath').value = a.credentials.token_path || '';
         document.getElementById('accSecretsPath').value = a.credentials.client_secrets_path || '';
         delBtn.classList.remove('hidden');
+        testBtn.classList.remove('hidden');
         connBtn.classList.toggle('hidden', a.platform !== 'tiktok');
         tokBadge.textContent = a.token_connected ? 'Token: Bağlı' : 'Token: Bağlı Değil';
       } else {
         document.getElementById('accPageTitle').textContent = 'Yeni Hesap';
         ['accName','accHandle','accNotes','accClientKey','accClientSecret','accPublicKey','accApiKey','accTokenPath','accSecretsPath'].forEach(k => document.getElementById(k).value = '');
+        document.getElementById('accClientSecret').placeholder = 'Yeni değer girin';
+        document.getElementById('accApiKey').placeholder = 'Opsiyonel';
         document.getElementById('accActive').value = 'true';
         document.getElementById('accScopes').value = 'user.info.basic,video.upload';
         delBtn.classList.add('hidden');
+        testBtn.classList.add('hidden');
         connBtn.classList.add('hidden');
         tokBadge.textContent = 'Token: Yeni';
       }
+      syncPlatformFields();
       toggleMobileSidebar(false);
       switchTab('account-edit');
     }

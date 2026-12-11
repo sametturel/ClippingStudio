@@ -131,6 +131,10 @@ def create_studio_app(
         data["token_connected"] = bool(
             acc.credentials.token_path and Path(acc.credentials.token_path).exists()
         )
+        data["credentials"]["client_secret_masked"] = _mask_secret(acc.credentials.client_secret)
+        data["credentials"]["api_key_masked"] = _mask_secret(acc.credentials.api_key)
+        data["credentials"]["client_secret"] = ""
+        data["credentials"]["api_key"] = ""
         return data
 
     @app.post("/api/accounts", status_code=201)
@@ -181,6 +185,41 @@ def create_studio_app(
         try:
             token_path = publisher.finish_tiktok_oauth(account_id, payload.code)
             return {"connected": True, "token_path": token_path}
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/accounts/{account_id}/test")
+    def test_account_connection(account_id: str) -> dict:
+        import httpx
+
+        from clipper.publishing import TikTokPublisher, YouTubePublisher
+
+        acc = store.get_account(account_id)
+        if not acc:
+            raise HTTPException(status_code=404, detail="Account not found")
+        acc_settings = publisher._settings_for_account(acc)
+        try:
+            if acc.platform == Platform.TIKTOK:
+                tok = TikTokPublisher(acc_settings, db)._get_access_token()
+                resp = httpx.get(
+                    "https://open.tiktokapis.com/v2/user/info/",
+                    params={"fields": "open_id,display_name"},
+                    headers={"Authorization": f"Bearer {tok}"},
+                    timeout=15.0,
+                )
+                body = resp.json()
+                display_name = (body.get("data") or {}).get("user", {}).get("display_name", "")
+                if resp.status_code != 200 or not display_name:
+                    raise RuntimeError(f"TikTok API yanıtı: {body}")
+                return {"ok": True, "platform": "tiktok", "profile": display_name}
+            if acc.platform == Platform.YOUTUBE:
+                creds = YouTubePublisher(acc_settings, db)._get_credentials()
+                return {
+                    "ok": bool(creds and creds.valid),
+                    "platform": "youtube",
+                    "profile": acc.handle or acc.name,
+                }
+            return {"ok": False, "platform": acc.platform.value, "profile": "Faz 2"}
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
