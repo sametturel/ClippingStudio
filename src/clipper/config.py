@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     )
     ollama_base_url: str = Field(default="http://127.0.0.1:11434", alias="OLLAMA_BASE_URL")
     ollama_model: str = Field(default="qwen2.5vl:7b", alias="OLLAMA_MODEL")
+    ollama_text_model: str = Field(default="", alias="OLLAMA_TEXT_MODEL")
+    ollama_vision_enabled: bool = Field(default=True, alias="CLIPPER_OLLAMA_VISION_ENABLED")
     gemini_api_key: str = Field(default="", alias="GEMINI_API_KEY")
     gemini_model: str = Field(default="gemini-2.5-flash", alias="GEMINI_MODEL")
     openai_api_key: str = Field(default="", alias="OPENAI_API_KEY")
@@ -45,8 +47,8 @@ class Settings(BaseSettings):
     video_encoder: Literal["auto", "h264_videotoolbox", "libx264"] = Field(
         default="auto", alias="CLIPPER_VIDEO_ENCODER"
     )
-    frame_mode: Literal["fit_blur", "fill"] = Field(
-        default="fit_blur", alias="CLIPPER_FRAME_MODE"
+    frame_mode: Literal["smart_split", "fit_blur", "fill"] = Field(
+        default="smart_split", alias="CLIPPER_FRAME_MODE"
     )
     target_width: int = Field(default=1080, alias="CLIPPER_TARGET_WIDTH")
     target_height: int = Field(default=1920, alias="CLIPPER_TARGET_HEIGHT")

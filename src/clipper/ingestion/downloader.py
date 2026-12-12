@@ -6,7 +6,7 @@ import hashlib
 import json
 import shutil
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yt_dlp
@@ -21,6 +21,7 @@ class MediaMetadata:
     fps: float
     video_path: Path
     audio_path: Path
+    heatmap: list[dict] = field(default_factory=list)
 
 
 def probe_media(media_path: Path) -> tuple[float, int, int, float]:
@@ -105,6 +106,7 @@ class SourceDownloader:
 
         extract_audio_wav(target_video, target_audio)
         duration, width, height, fps = probe_media(target_video)
+        heatmap = self._load_heatmap(target_video)
         return MediaMetadata(
             title=title,
             duration_sec=duration,
@@ -113,7 +115,36 @@ class SourceDownloader:
             fps=fps,
             video_path=target_video,
             audio_path=target_audio,
+            heatmap=heatmap,
         )
+
+    @staticmethod
+    def _meta_path(target_video: Path) -> Path:
+        return target_video.with_suffix(".meta.json")
+
+    @classmethod
+    def _load_heatmap(cls, target_video: Path) -> list[dict]:
+        meta_path = cls._meta_path(target_video)
+        if not meta_path.exists():
+            return []
+        try:
+            payload = json.loads(meta_path.read_text(encoding="utf-8"))
+            raw = payload.get("heatmap") or []
+            return [item for item in raw if isinstance(item, dict)]
+        except Exception:
+            return []
+
+    @classmethod
+    def _save_meta(cls, target_video: Path, info: dict) -> None:
+        meta_path = cls._meta_path(target_video)
+        payload = {
+            "title": str(info.get("title") or target_video.stem),
+            "channel": str(info.get("channel") or info.get("uploader") or ""),
+            "view_count": int(info.get("view_count") or 0),
+            "duration": float(info.get("duration") or 0.0),
+            "heatmap": [item for item in (info.get("heatmap") or []) if isinstance(item, dict)],
+        }
+        meta_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
     @staticmethod
     def _is_intact(video_path: Path) -> bool:
@@ -151,6 +182,12 @@ class SourceDownloader:
 
     def _download_remote(self, url: str, target_video: Path) -> str:
         if self._is_intact(target_video):
+            meta_path = self._meta_path(target_video)
+            if meta_path.exists():
+                try:
+                    return str(json.loads(meta_path.read_text(encoding="utf-8")).get("title") or target_video.stem)
+                except Exception:
+                    pass
             return target_video.stem
         self._purge(target_video)
 
@@ -194,6 +231,7 @@ class SourceDownloader:
             downloaded = Path(ydl.prepare_filename(info)).with_suffix(".mp4")
             if downloaded.exists() and downloaded != target_video:
                 downloaded.replace(target_video)
+            self._save_meta(target_video, info if isinstance(info, dict) else {})
         if not target_video.exists():
             raise FileNotFoundError(f"yt-dlp did not produce expected file: {target_video}")
         return title

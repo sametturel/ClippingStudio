@@ -137,7 +137,7 @@ def _distribute_words_over_interval(
 def _call_ollama_json(settings: Settings, system_msg: str, prompt: str) -> dict:
     url = f"{settings.ollama_base_url.rstrip('/')}/api/chat"
     payload = {
-        "model": settings.ollama_model,
+        "model": settings.ollama_text_model or settings.ollama_model,
         "stream": False,
         "format": "json",
         "options": {"temperature": 0.25},
@@ -189,6 +189,7 @@ def localize_clip(
     target_lang: str = "tr",
     campaign: Campaign | None = None,
     style: str = "auto",
+    channel_insights: str = "",
 ) -> LocalizedClipContent:
     """Localize a clip using the optimal editorial strategy for its ContentStyle."""
     clipped_words = _slice_clip_words(words, start_sec, end_sec)
@@ -269,6 +270,11 @@ Return ONLY valid UTF-8 JSON with keys: "title", "description", "hashtags".
         )
 
     # ── Mode 3: Action / Gaming -> Short 3-4s Turkish intro voiceover + 100% original action ──
+    insights_note = (
+        f"\nPROVEN TOP HOOKS ON THIS CHANNEL:\n{channel_insights.strip()}\n"
+        if channel_insights.strip()
+        else ""
+    )
     prompt = f"""You are a top {lang_name} viral TikTok & YouTube Shorts editor.
 DO NOT narrate the whole video! Viewers hate long narrations.
 Write ONLY ONE short, punchy 3-4 second {lang_name} INTRO HOOK sentence (8 to 13 words MAX) that sets up the action so the rest of the video plays with its own original sound!
@@ -277,7 +283,7 @@ SCENE CONTEXT:
 - Original clip title: {title}
 - Original clip summary: {description}
 - Raw dialogue (context only): {spoken_context[:600]}
-
+{insights_note}
 STRICT RULES:
 1. "title": Punchy 3-5 word {lang_name} top-of-screen hook banner strictly matching the actual scene.
 2. "intro_hook": EXACTLY ONE natural, grammatically perfect spoken {lang_name} sentence (8 to 13 words max, ~3-4 seconds) that introduces the moment.

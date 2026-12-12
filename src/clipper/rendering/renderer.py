@@ -146,7 +146,7 @@ class ClipRenderer:
         )
         banner_bgr = banner_alpha = None
         banner_y = 0
-        if hook_banner and self.frame_mode == "fit_blur":
+        if hook_banner and self.frame_mode in ("fit_blur", "smart_split"):
             banner_bgr, banner_alpha, banner_y = render_hook_banner(
                 hook_banner,
                 target_width=self.target_width,
@@ -293,15 +293,20 @@ class ClipRenderer:
 
                 vertical = reframer.reframe(frame)
                 if banner_bgr is not None and banner_alpha is not None and banner_y > 0:
+                    active_banner_y = (
+                        max(16, reframer.split_divider_y - banner_bgr.shape[0] // 2)
+                        if reframer.is_split_active
+                        else banner_y
+                    )
                     bh = banner_bgr.shape[0]
-                    y2 = min(banner_y + bh, vertical.shape[0])
-                    ah = y2 - banner_y
+                    y2 = min(active_banner_y + bh, vertical.shape[0])
+                    ah = y2 - active_banner_y
                     if ah > 0:
-                        roi = vertical[banner_y:y2, :].astype(np.float32)
+                        roi = vertical[active_banner_y:y2, :].astype(np.float32)
                         blended = banner_bgr[:ah].astype(np.float32) * banner_alpha[:ah] + roi * (
                             1.0 - banner_alpha[:ah]
                         )
-                        vertical[banner_y:y2, :] = np.clip(blended, 0, 255).astype(np.uint8)
+                        vertical[active_banner_y:y2, :] = np.clip(blended, 0, 255).astype(np.uint8)
 
                 t_rel = written / out_fps
                 captions.composite_onto(vertical, t_rel)

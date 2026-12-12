@@ -102,12 +102,13 @@ class ClippingPipeline:
         limit: int = 5,
         min_duration_sec: int = 180,
     ) -> list[DiscoveredSource]:
-        """Automatically discover long-form source videos for a saved campaign."""
+        """Automatically discover fresh, high-performing long-form sources not yet processed."""
         campaign = self.db.get_campaign(campaign_id)
         if campaign is None:
             raise ValueError(f"Campaign {campaign_id} not found")
+        already_processed = {s.url for s in self.db.list_sources()}
         finder = SourceFinder(min_duration_sec=min_duration_sec)
-        found = finder.find_sources(campaign, limit=limit)
+        found = finder.find_sources(campaign, limit=limit, exclude_urls=already_processed)
         if found:
             merged = list(dict.fromkeys([*campaign.allowed_sources, *(s.url for s in found)]))
             campaign.allowed_sources = merged
@@ -156,12 +157,25 @@ class ClippingPipeline:
             )
         )
 
-        # 3. 4-signal virality detection + AI narrative selection + brief compliance
+        # 3. 4-signal virality detection (audio, pacing, heatmap, vision) + AI narrative + channel learnings
+        channel_insights = ""
+        try:
+            from clipper.analytics import AnalyticsTracker
+
+            channel_insights = AnalyticsTracker(
+                self.settings.data_dir / "studio" / "analytics.json"
+            ).build_insights_prompt()
+        except Exception:
+            channel_insights = ""
+
         candidates = self.selector.select(
             campaign,
             transcript,
             max_clips=max_clips,
             audio_path=Path(source.local_audio_path) if source.local_audio_path else None,
+            heatmap=meta.heatmap,
+            source_video_path=Path(source.local_video_path) if source.local_video_path else None,
+            channel_insights=channel_insights,
         )
         if not candidates:
             logger.warning("No clip candidates selected for source %s", source_url)

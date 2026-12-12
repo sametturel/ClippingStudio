@@ -15,6 +15,35 @@ logger = logging.getLogger(__name__)
 YOUTUBE_UPLOAD_SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
 
 
+_GAMING_CATEGORY_RE = None
+
+
+def _infer_youtube_category_and_lang(clip: ClipRecord) -> tuple[str, str]:
+    """Infer optimal YouTube categoryId (20=Gaming, 27=Education, 22=People) and audio language."""
+    import re
+
+    blob = " ".join([clip.title, clip.description, " ".join(clip.hashtags), clip.hook_reason])
+    if re.search(
+        r"\b(gta|gta\s*6|gtavi|gaming|game|oyun|minecraft|roblox|trollheim|foltyn|gameplay|stunt)\b",
+        blob,
+        re.IGNORECASE,
+    ):
+        cat_id = "20"
+    elif re.search(
+        r"\b(tutorial|lesson|coach|mentor|business|marketing|eğitim|strateji|podcast)\b",
+        blob,
+        re.IGNORECASE,
+    ):
+        cat_id = "27"
+    else:
+        cat_id = "22"
+
+    has_tr = any(ch in f"{clip.title} {clip.description}" for ch in "çğıöşüÇĞİÖŞÜ")
+    has_tr_vo = "lang=tr" in clip.hook_reason.lower() or "vo=true" in clip.hook_reason.lower() or "tr" in clip.hook_reason.lower().split(",")
+    audio_lang = "tr" if (has_tr or has_tr_vo) else "en"
+    return cat_id, audio_lang
+
+
 def format_youtube_metadata(clip: ClipRecord) -> tuple[str, str, list[str]]:
     """Format title (<=100 chars), description with hashtags, and tag list for Shorts."""
     tags = [t.lstrip("#").strip() for t in clip.hashtags if t.strip()]
@@ -140,14 +169,15 @@ class YouTubePublisher:
             if any(ch in f"{title} {description}" for ch in "çğıöşüÇĞİÖŞÜ")
             else "en"
         )
+        category_id, audio_lang = _infer_youtube_category_and_lang(clip)
         body = {
             "snippet": {
                 "title": title,
                 "description": description,
                 "tags": tags,
-                "categoryId": "22",  # People & Blogs
+                "categoryId": category_id,
                 "defaultLanguage": lang,
-                "defaultAudioLanguage": "en",
+                "defaultAudioLanguage": audio_lang,
             },
             "status": status_body,
         }

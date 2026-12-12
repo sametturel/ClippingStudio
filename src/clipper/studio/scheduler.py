@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from clipper.studio.models import PostStatus
 from clipper.studio.router import MultiAccountPublisher
@@ -82,18 +82,31 @@ class StudioScheduler:
                 failed_count += 1
 
         # 2. Process recurring per-account daily time slots (e.g. 13:00, 19:00)
-        slot_hhmm = current.strftime("%H:%M")
-        slot_key = current.strftime("%Y-%m-%d %H:%M")
+        #    Include a 45-minute catch-up window so sleeping/restarted machines don't drop a daily slot.
         weekday = current.weekday()
+        catch_up_minutes = 45
 
         for rule in self.store.list_schedules():
             if not rule.enabled or not rule.auto_pick_drafts:
                 continue
             if weekday not in rule.days_of_week:
                 continue
-            if slot_hhmm not in rule.times_hhmm:
-                continue
-            if rule.last_triggered_slot == slot_key:
+
+            matched_slot_key: str | None = None
+            for hhmm in rule.times_hhmm:
+                try:
+                    hh, mm = (int(x) for x in hhmm.strip().split(":", 1))
+                    slot_dt = current.replace(hour=hh, minute=mm, second=0, microsecond=0)
+                except Exception:
+                    continue
+                delta = current - slot_dt
+                if timedelta(0) <= delta <= timedelta(minutes=catch_up_minutes):
+                    candidate_key = slot_dt.strftime("%Y-%m-%d %H:%M")
+                    if rule.last_triggered_slot != candidate_key:
+                        matched_slot_key = candidate_key
+                        break
+
+            if not matched_slot_key:
                 continue
 
             account = self.store.get_account(rule.account_id)
@@ -106,7 +119,7 @@ class StudioScheduler:
                 continue
             next_draft = drafts[-1]  # list_posts inserts newest at index 0
 
-            rule.last_triggered_slot = slot_key
+            rule.last_triggered_slot = matched_slot_key
             self.store.update_schedule(rule.id, rule)
             try:
                 self.publisher.publish_post(next_draft.id, dry_run=dry_run)

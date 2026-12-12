@@ -285,6 +285,9 @@ def localize(
         raise typer.Exit(code=1)
 
     campaign = pipe.db.get_campaign(orig.campaign_id)
+    transcript = Transcript.model_validate_json(
+        Path(source.transcript_path).read_text(encoding="utf-8")
+    )
     if title_override and script_override:
         parsed_tags = [
             (t if t.startswith("#") else f"#{t}")
@@ -301,9 +304,15 @@ def localize(
             use_intro_voiceover=True,
         )
     else:
-        transcript = Transcript.model_validate_json(
-            Path(source.transcript_path).read_text(encoding="utf-8")
-        )
+        channel_insights = ""
+        try:
+            from clipper.analytics import AnalyticsTracker
+
+            channel_insights = AnalyticsTracker(
+                pipe.settings.data_dir / "studio" / "analytics.json"
+            ).build_insights_prompt()
+        except Exception:
+            channel_insights = ""
         localized = localize_clip(
             settings=pipe.settings,
             title=orig.title,
@@ -315,6 +324,7 @@ def localize(
             target_lang=lang,
             campaign=campaign,
             style=style,
+            channel_insights=channel_insights,
         )
 
     should_vo = localized.use_intro_voiceover if voiceover is None else voiceover
@@ -348,8 +358,12 @@ def localize(
             voice=voice,
             clip_start_offset=orig.start_sec,
         )
-        if vo_words:
-            caption_words = vo_words
+        # Keep caption continuity after the 3-4s Turkish intro instead of dropping to empty frames
+        vo_cutoff = orig.start_sec + (vo_dur or 3.8) + 0.25
+        tail_words = [
+            w for w in transcript.words if w.start >= vo_cutoff and w.end <= orig.end_sec
+        ]
+        caption_words = [*(vo_words or localized.words), *tail_words]
 
     out_path = pipe.settings.renders_dir / f"camp{orig.campaign_id}_clip{new_clip.id}_{lang}.mp4"
     pipe.renderer.render_clip(
@@ -460,6 +474,45 @@ def auth_tiktok(
 
     token_path = tk.authenticate_interactive(code_callback=_prompt_for_code, scopes=scopes)
     console.print(f"[green]TikTok OAuth authentication successful![/green] Token saved to {token_path}")
+
+
+@app.command()
+def metrics(
+    refresh: bool = typer.Option(False, "--refresh", help="Fetch fresh view/like/comment counts from platform APIs."),
+) -> None:
+    """Show closed-loop video performance metrics and AI prompt insights."""
+    from clipper.analytics import AnalyticsTracker
+    from clipper.studio.router import MultiAccountPublisher
+    from clipper.studio.store import JsonStudioStore
+
+    pipe = _get_pipeline()
+    studio_dir = pipe.settings.data_dir / "studio"
+    tracker = AnalyticsTracker(studio_dir / "analytics.json")
+    if refresh:
+        store = JsonStudioStore(studio_dir)
+        publisher = MultiAccountPublisher(store=store, base_settings=pipe.settings, db=pipe.db)
+        summary = tracker.refresh_from_studio(store=store, publisher=publisher)
+        console.print(f"[cyan]Refreshed metrics -> updated={summary['updated']}, errors={summary['errors']}[/cyan]")
+
+    rows = tracker.list_metrics()
+    if not rows:
+        console.print("[yellow]No metrics tracked yet. Record or publish + run `--refresh`.[/yellow]")
+        return
+
+    table = Table(title=f"Tracked Performance ({len(rows)})")
+    table.add_column("Platform")
+    table.add_column("Title", max_width=40)
+    table.add_column("Views", justify="right")
+    table.add_column("Likes", justify="right")
+    table.add_column("Comments", justify="right")
+    table.add_column("Score", justify="right")
+    for m in rows[:20]:
+        table.add_row(m.platform, m.title, str(m.views), str(m.likes), str(m.comments), f"{m.engagement_score:.1f}")
+    console.print(table)
+    insights = tracker.build_insights_prompt()
+    if insights:
+        console.print("\n[bold green]AI Prompt Insights:[/bold green]")
+        console.print(insights)
 
 
 @app.command()

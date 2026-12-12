@@ -9,6 +9,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
+from clipper.analytics import AnalyticsTracker, VideoMetrics
 from clipper.config import Settings
 from clipper.db import ClipperDB
 from clipper.models import Platform
@@ -51,6 +52,7 @@ def create_studio_app(
     db = ClipperDB(cfg.db_path)
     publisher = MultiAccountPublisher(store=store, base_settings=cfg, db=db)
     scheduler = StudioScheduler(store=store, publisher=publisher, tick_seconds=30.0)
+    tracker = AnalyticsTracker(store.studio_dir / "analytics.json")
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -397,5 +399,67 @@ def create_studio_app(
     def run_scheduler_now(dry_run: bool = False) -> dict:
         result = scheduler.run_once(dry_run=dry_run)
         return {"result": result, "scheduler": scheduler.status_dict()}
+
+    # ── Closed-Loop Analytics & Clip Sync ──────────────────────────────────
+
+    @app.get("/api/analytics")
+    def list_analytics(platform: str | None = None, account_id: str | None = None) -> dict:
+        metrics = tracker.list_metrics(platform=platform, account_id=account_id)
+        return {
+            "metrics": [m.model_dump(mode="json") for m in metrics],
+            "insights": tracker.build_insights_prompt(),
+        }
+
+    @app.post("/api/analytics/refresh")
+    def refresh_analytics() -> dict:
+        summary = tracker.refresh_from_studio(store=store, publisher=publisher)
+        return {
+            "summary": summary,
+            "insights": tracker.build_insights_prompt(),
+        }
+
+    @app.post("/api/analytics/record", status_code=201)
+    def record_analytics(metric: VideoMetrics) -> dict:
+        saved = tracker.upsert(metric)
+        return saved.model_dump(mode="json")
+
+    @app.post("/api/studio/sync-clips")
+    def sync_clips_to_studio(account_id: str | None = None) -> dict:
+        """Import ready rendered clips from SQLite queue into Studio drafts for an account."""
+        accounts = store.list_accounts()
+        target_acc = (
+            store.get_account(account_id)
+            if account_id
+            else (accounts[0] if accounts else None)
+        )
+        if not target_acc:
+            raise HTTPException(status_code=404, detail="No target account available for sync")
+
+        existing_clip_ids = {
+            (p.account_id, p.clip_id) for p in store.list_posts() if p.clip_id is not None
+        }
+        added = 0
+        for clip in db.list_clips():
+            if not clip.output_path or not Path(clip.output_path).exists():
+                continue
+            if clip.status.value in ("failed", "rejected"):
+                continue
+            if (target_acc.id, clip.id) in existing_clip_ids:
+                continue
+            store.create_post(
+                ScheduledPost(
+                    account_id=target_acc.id,
+                    platform=target_acc.platform,
+                    category=target_acc.category,
+                    clip_id=clip.id,
+                    video_path=clip.output_path,
+                    title=clip.title,
+                    description=clip.description,
+                    hashtags=clip.hashtags,
+                    status=PostStatus.DRAFT,
+                )
+            )
+            added += 1
+        return {"synced": added, "account_id": target_acc.id}
 
     return app

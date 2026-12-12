@@ -41,8 +41,14 @@ def _generate_pkce_pair() -> tuple[str, str]:
 
 def _format_tiktok_caption(clip: ClipRecord) -> str:
     tags = [t if t.startswith("#") else f"#{t}" for t in clip.hashtags if t.strip()]
-    caption = f"{clip.title.strip()} {' '.join(tags[:8])}".strip()
-    return caption[:2200]
+    title = clip.title.strip()
+    desc = clip.description.strip()
+    parts = [title]
+    if desc and desc.lower() != title.lower():
+        parts.append(desc)
+    if tags:
+        parts.append(" ".join(tags[:10]))
+    return "\n".join(p for p in parts if p).strip()[:2200]
 
 
 class TikTokPublisher:

@@ -1,13 +1,15 @@
-"""Smooth 9:16 vertical reframing with OpenCV face tracking and EMA camera stabilization."""
+"""Smooth 9:16 vertical reframing with smart Facecam+Gameplay split layout, face tracking, and EMA stabilization."""
 
 from __future__ import annotations
+
+import math
 
 import cv2
 import numpy as np
 
 
 class FaceTrackingReframer:
-    """Reframes horizontal video into 9:16 using either 'fit_blur' (full 16:9 preserved) or 'fill' (face-tracked crop)."""
+    """Reframes 16:9 video into 9:16 via 'smart_split' (facecam top + action bottom), 'fit_blur', or 'fill'."""
 
     def __init__(
         self,
@@ -26,40 +28,155 @@ class FaceTrackingReframer:
 
         self._face_cascade = None
         if hasattr(cv2, "CascadeClassifier") and hasattr(cv2, "data"):
-            cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
-            cascade = cv2.CascadeClassifier(cascade_path)
-            if not cascade.empty():
-                self._face_cascade = cascade
+            for fname in (
+                "haarcascade_frontalface_alt2.xml",
+                "haarcascade_frontalface_default.xml",
+            ):
+                cascade_path = cv2.data.haarcascades + fname
+                cascade = cv2.CascadeClassifier(cascade_path)
+                if not cascade.empty():
+                    self._face_cascade = cascade
+                    break
+
         self._smoothed_cx: float | None = None
         self._frame_counter = 0
+        # Locked corner facecam ROI (x1, y1, x2, y2) in source frame coordinates once confirmed
+        self._facecam_roi: tuple[int, int, int, int] | None = None
+        self._facecam_candidates: list[tuple[float, float, float, float]] = []
+        self._facecam_checked = False
+        self._split_top_h = int(self.target_height * 0.36)
+
+    @property
+    def is_split_active(self) -> bool:
+        return self._facecam_roi is not None
+
+    @property
+    def split_divider_y(self) -> int:
+        return self._split_top_h
 
     def reset(self) -> None:
         self._smoothed_cx = None
         self._frame_counter = 0
+        self._facecam_roi = None
+        self._facecam_candidates = []
+        self._facecam_checked = False
 
-    def _detect_face_center_x(self, frame_bgr: np.ndarray) -> float | None:
+    def _detect_faces(self, frame_bgr: np.ndarray) -> list[tuple[float, float, float, float]]:
         if self._face_cascade is None:
-            return None
+            return []
         h, w = frame_bgr.shape[:2]
-        scale = 320.0 / max(w, 1)
+        scale = 640.0 / max(w, 1)
         small = cv2.resize(frame_bgr, (max(1, int(w * scale)), max(1, int(h * scale))))
         gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
         faces = self._face_cascade.detectMultiScale(
             gray,
-            scaleFactor=1.15,
-            minNeighbors=5,
-            minSize=(24, 24),
+            scaleFactor=1.1,
+            minNeighbors=3,
+            minSize=(18, 18),
         )
-        if len(faces) == 0:
+        return [
+            (x / scale, y / scale, fw / scale, fh / scale)
+            for (x, y, fw, fh) in faces
+        ]
+
+    def _detect_face_center_x(self, frame_bgr: np.ndarray) -> float | None:
+        faces = self._detect_faces(frame_bgr)
+        if not faces:
             return None
-        # Pick the largest detected face (dominant speaker)
         x, _y, fw, _fh = max(faces, key=lambda rect: rect[2] * rect[3])
-        return (x + fw / 2.0) / scale
+        return x + fw / 2.0
+
+    def _try_lock_corner_facecam(self, frame_bgr: np.ndarray) -> None:
+        """Detect a streamer corner webcam (edge-anchored face < 35% of frame width) for split-screen layout."""
+        if self._facecam_checked:
+            return
+        # Probe frames during the first 1.5s to find a clean frontal face in a corner overlay
+        if self._frame_counter > 45:
+            self._facecam_checked = True
+            return
+        if self._frame_counter % 5 != 0:
+            return
+
+        h, w = frame_bgr.shape[:2]
+        faces = self._detect_faces(frame_bgr)
+        if not faces:
+            return
+
+        # Filter to edge/corner overlay candidates (exclude dead-center game characters / podcasts)
+        for fx, fy, fw, fh in sorted(faces, key=lambda r: r[2] * r[3], reverse=True):
+            cx = fx + fw / 2.0
+            cy = fy + fh / 2.0
+            in_horizontal_edge = cx < w * 0.34 or cx > w * 0.66
+            reasonable_cam_size = fw < w * 0.25 and fh < h * 0.38
+            if not (in_horizontal_edge and reasonable_cam_size):
+                continue
+
+            # Require 2 agreeing detections near the same corner so passing NPCs aren't mistaken for webcams
+            matched = any(
+                abs((px + pfw / 2.0) - cx) < w * 0.06 and abs((py + pfh / 2.0) - cy) < h * 0.08
+                for px, py, pfw, pfh in self._facecam_candidates
+            )
+            if not matched:
+                self._facecam_candidates.append((fx, fy, fw, fh))
+                continue
+
+            # Tight framing around the streamer's webcam box so neighboring game edges stay minimal
+            pad_h = min(max(fh * 2.1, h * 0.22), h * 0.27)
+            top_aspect = self.target_width / max(self._split_top_h, 1)
+            pad_w = pad_h * top_aspect
+            x1 = max(0, int(cx - pad_w / 2.0))
+            y1 = max(0, int(cy - pad_h / 2.0))
+            x2 = min(w, int(cx + pad_w / 2.0))
+            y2 = min(h, int(cy + pad_h / 2.0))
+            # Maintain exact top-panel aspect ratio so the streamer's face is never stretched
+            rw = x2 - x1
+            rh = y2 - y1
+            if rw / max(rh, 1) > top_aspect:
+                rw_new = int(round(rh * top_aspect))
+                cx_box = (x1 + x2) // 2
+                x1 = max(0, cx_box - rw_new // 2)
+                x2 = min(w, x1 + rw_new)
+            else:
+                rh_new = int(round(rw / top_aspect))
+                cy_box = (y1 + y2) // 2
+                y1 = max(0, cy_box - rh_new // 2)
+                y2 = min(h, y1 + rh_new)
+            if (x2 - x1) >= 120 and (y2 - y1) >= 90:
+                self._facecam_roi = (x1, y1, x2, y2)
+                self._facecam_checked = True
+                return
+
+    def _reframe_smart_split(self, frame_bgr: np.ndarray) -> np.ndarray:
+        """Render top 36% cropped streamer facecam + bottom 64% zoomed gameplay in 9:16."""
+        assert self._facecam_roi is not None
+        h, w = frame_bgr.shape[:2]
+        x1, y1, x2, y2 = self._facecam_roi
+        cam_crop = frame_bgr[max(0, y1) : min(h, y2), max(0, x1) : min(w, x2)]
+
+        top_h = self._split_top_h
+        bot_h = self.target_height - top_h
+        top_panel = cv2.resize(cam_crop, (self.target_width, top_h), interpolation=cv2.INTER_CUBIC)
+
+        # Bottom panel: center-weighted crop of gameplay with slight opening punch-in zoom
+        punch = 1.06 if self._frame_counter < 20 else 1.0
+        bot_aspect = self.target_width / max(bot_h, 1)
+        crop_h = int(round(h / punch))
+        crop_w = min(w, int(round(crop_h * bot_aspect)))
+        gx1 = max(0, (w - crop_w) // 2)
+        gy1 = max(0, (h - crop_h) // 2)
+        game_crop = frame_bgr[gy1 : gy1 + crop_h, gx1 : gx1 + crop_w]
+        bot_panel = cv2.resize(game_crop, (self.target_width, bot_h), interpolation=cv2.INTER_CUBIC)
+
+        canvas = np.empty((self.target_height, self.target_width, 3), dtype=np.uint8)
+        canvas[:top_h, :] = top_panel
+        canvas[top_h:, :] = bot_panel
+        # Crisp 4px dark divider between facecam and gameplay
+        canvas[max(0, top_h - 2) : min(self.target_height, top_h + 2), :] = (18, 18, 22)
+        self._frame_counter += 1
+        return canvas
 
     def _reframe_fit_blur(self, frame_bgr: np.ndarray) -> np.ndarray:
         """Preserve 100% of the wide frame centered over a darkened blurred 9:16 background with subtle motion."""
-        import math
-
         h, w = frame_bgr.shape[:2]
 
         # Fast blurred background: downscale -> blur -> upscale to 9:16
@@ -71,8 +188,9 @@ class FaceTrackingReframer:
         bg = cv2.resize(bg_small, (self.target_width, self.target_height), interpolation=cv2.INTER_LINEAR)
         bg = (bg.astype(np.float32) * 0.40).astype(np.uint8)
 
-        # Subtle breathing micro-zoom (1.00x -> 1.04x) for visual polish & originality
-        zoom = 1.0 + 0.02 * (1.0 - math.cos(self._frame_counter * 0.05))
+        # Opening 0.8s punch-in ease (1.07x -> 1.00x) + subtle breathing motion for retention
+        intro_punch = max(0.0, 0.06 * (1.0 - self._frame_counter / 24.0)) if self._frame_counter < 24 else 0.0
+        zoom = 1.0 + intro_punch + 0.02 * (1.0 - math.cos(self._frame_counter * 0.05))
         if zoom > 1.001:
             zw = max(2, int(round(w / zoom)))
             zh = max(2, int(round(h / zoom)))
@@ -105,6 +223,12 @@ class FaceTrackingReframer:
         h, w = frame_bgr.shape[:2]
         src_aspect = w / max(h, 1)
 
+        if self.mode == "smart_split" and src_aspect > self.target_aspect * 1.1:
+            self._try_lock_corner_facecam(frame_bgr)
+            if self._facecam_roi is not None:
+                return self._reframe_smart_split(frame_bgr)
+            return self._reframe_fit_blur(frame_bgr)
+
         if self.mode == "fit_blur" and src_aspect > self.target_aspect * 1.1:
             return self._reframe_fit_blur(frame_bgr)
 
@@ -114,7 +238,6 @@ class FaceTrackingReframer:
         if self._frame_counter % self.detect_every_n_frames == 0:
             detected_cx = self._detect_face_center_x(frame_bgr)
             if detected_cx is not None:
-                # Apply deadband to avoid micro-jitter when speaker barely moves
                 if abs(detected_cx - self._smoothed_cx) > w * 0.02:
                     self._smoothed_cx = (
                         self.smoothing_alpha * detected_cx
@@ -122,9 +245,7 @@ class FaceTrackingReframer:
                     )
         self._frame_counter += 1
 
-        src_aspect = w / max(h, 1)
         if src_aspect > self.target_aspect:
-            # Horizontal source -> vertical crop
             crop_h = h
             crop_w = int(round(h * self.target_aspect))
             crop_w = min(crop_w, w)
@@ -132,7 +253,6 @@ class FaceTrackingReframer:
             x1 = max(0, min(x1, w - crop_w))
             cropped = frame_bgr[0:crop_h, x1 : x1 + crop_w]
         else:
-            # Already vertical or taller -> center vertical crop
             crop_w = w
             crop_h = int(round(w / self.target_aspect))
             crop_h = min(crop_h, h)
