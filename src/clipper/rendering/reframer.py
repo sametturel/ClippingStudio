@@ -86,13 +86,43 @@ class FaceTrackingReframer:
         x, _y, fw, _fh = max(faces, key=lambda rect: rect[2] * rect[3])
         return x + fw / 2.0
 
+    @staticmethod
+    def _skin_ratio(frame_bgr: np.ndarray, x: float, y: float, fw: float, fh: float) -> float:
+        h, w = frame_bgr.shape[:2]
+        x1, y1 = max(0, int(x)), max(0, int(y))
+        x2, y2 = min(w, int(x + fw)), min(h, int(y + fh))
+        roi = frame_bgr[y1:y2, x1:x2]
+        if roi.size == 0:
+            return 0.0
+        ycrcb = cv2.cvtColor(roi, cv2.COLOR_BGR2YCrCb)
+        mask = cv2.inRange(ycrcb, (0, 133, 77), (255, 173, 127))
+        return float(np.mean(mask > 0))
+
+    def _roi_still_has_facecam(self, frame_bgr: np.ndarray) -> bool:
+        """Verify locked corner webcam ROI still contains skin tones or a visible face."""
+        if self._facecam_roi is None:
+            return False
+        x1, y1, x2, y2 = self._facecam_roi
+        h, w = frame_bgr.shape[:2]
+        roi = frame_bgr[max(0, y1) : min(h, y2), max(0, x1) : min(w, x2)]
+        if roi.size == 0:
+            return False
+        # Real facecam boxes maintain at least 12% warm skin pixels across frames
+        if self._skin_ratio(frame_bgr, x1, y1, x2 - x1, y2 - y1) >= 0.12:
+            return True
+        return bool(self._detect_faces(roi))
+
     def _try_lock_corner_facecam(self, frame_bgr: np.ndarray) -> None:
-        """Detect a streamer corner webcam (edge-anchored face < 35% of frame width) for split-screen layout."""
-        if self._facecam_checked:
+        """Detect a real streamer corner webcam with skin validation and periodic self-healing."""
+        if self._facecam_roi is not None:
+            # Self-heal if streamer hides/moves the webcam mid-clip
+            if self._frame_counter % 30 == 0 and not self._roi_still_has_facecam(frame_bgr):
+                self._facecam_roi = None
+                self._facecam_candidates = []
+                self._facecam_checked = False
             return
-        # Probe frames during the first 1.5s to find a clean frontal face in a corner overlay
-        if self._frame_counter > 45:
-            self._facecam_checked = True
+
+        if self._facecam_checked and self._frame_counter % 45 != 0:
             return
         if self._frame_counter % 5 != 0:
             return
@@ -102,16 +132,19 @@ class FaceTrackingReframer:
         if not faces:
             return
 
-        # Filter to edge/corner overlay candidates (exclude dead-center game characters / podcasts)
         for fx, fy, fw, fh in sorted(faces, key=lambda r: r[2] * r[3], reverse=True):
             cx = fx + fw / 2.0
             cy = fy + fh / 2.0
-            in_horizontal_edge = cx < w * 0.34 or cx > w * 0.66
+            in_horizontal_edge = cx < w * 0.30 or cx > w * 0.70
             reasonable_cam_size = fw < w * 0.25 and fh < h * 0.38
             if not (in_horizontal_edge and reasonable_cam_size):
                 continue
 
-            # Require 2 agreeing detections near the same corner so passing NPCs aren't mistaken for webcams
+            # Reject asphalt/car bumpers: require real human skin ratio (stricter in lower half)
+            min_skin = 0.28 if cy < h * 0.50 else 0.42
+            if self._skin_ratio(frame_bgr, fx, fy, fw, fh) < min_skin:
+                continue
+
             matched = any(
                 abs((px + pfw / 2.0) - cx) < w * 0.06 and abs((py + pfh / 2.0) - cy) < h * 0.08
                 for px, py, pfw, pfh in self._facecam_candidates

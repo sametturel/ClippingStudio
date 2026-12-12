@@ -71,6 +71,8 @@ def test_virality_uses_heatmap_signal() -> None:
 def test_reframer_smart_split_with_corner_facecam_and_fallback() -> None:
     reframer = FaceTrackingReframer(target_width=1080, target_height=1920, mode="smart_split")
     frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+    # Paint warm skin-tone pixels inside the corner facecam box so skin validation passes
+    frame[50:190, 60:180] = (140, 175, 220)  # BGR -> high Cr, medium Cb skin tone
     # Force corner face detection on synthetic frames (2 agreeing detections at frames 0 and 5)
     reframer._detect_faces = lambda _f: [(60.0, 50.0, 120.0, 140.0)]  # type: ignore[method-assign]
     for _ in range(6):
